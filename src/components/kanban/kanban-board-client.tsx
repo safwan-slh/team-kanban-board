@@ -1,0 +1,1010 @@
+"use client";
+
+import {
+  closestCorners,
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import {
+  arrayMove,
+  horizontalListSortingStrategy,
+  SortableContext,
+  sortableKeyboardCoordinates,
+} from "@dnd-kit/sortable";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Activity,
+  AlertCircle,
+  FilterX,
+  Loader2,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+} from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { BoardActivitySheet } from "@/components/kanban/board-activity-sheet";
+import { KanbanColumn } from "@/components/kanban/kanban-column";
+import { TaskCard } from "@/components/kanban/task-card";
+import { TaskDetailSheet } from "@/components/kanban/task-detail-sheet";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import type { TaskPriority } from "@/generated/prisma/enums";
+import { isOverdue } from "@/lib/format";
+import { canManageBoards, canManageColumns } from "@/lib/rbac";
+import { cn } from "@/lib/utils";
+import type { BoardPayload, ColumnWithTasks, TaskCardItem } from "@/types/kanban";
+
+interface KanbanBoardClientProps {
+  workspaceId: string;
+  boardId: string;
+}
+
+export function KanbanBoardClient({
+  workspaceId,
+  boardId,
+}: KanbanBoardClientProps) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+
+  const [activeDragTask, setActiveDragTask] = useState<TaskCardItem | null>(
+    null
+  );
+  const [activeDragColumn, setActiveDragColumn] =
+    useState<ColumnWithTasks | null>(null);
+  const isDragging = Boolean(activeDragTask || activeDragColumn);
+  const snapshotRef = useRef<BoardPayload | undefined>(undefined);
+
+  // Filters
+  const [search, setSearch] = useState("");
+  const [assigneeFilter, setAssigneeFilter] = useState<string>("ALL");
+  const [priorityFilter, setPriorityFilter] = useState<"ALL" | TaskPriority>(
+    "ALL"
+  );
+  const [overdueOnly, setOverdueOnly] = useState(false);
+
+  // Drawers & Dialogs
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [addColOpen, setAddColOpen] = useState(false);
+  const [newColTitle, setNewColTitle] = useState("");
+  const [deletingCol, setDeletingCol] = useState<ColumnWithTasks | null>(null);
+  const [editBoardOpen, setEditBoardOpen] = useState(false);
+  const [editBoardTitle, setEditBoardTitle] = useState("");
+  const [editBoardDesc, setEditBoardDesc] = useState("");
+  const [deleteBoardOpen, setDeleteBoardOpen] = useState(false);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: 6 },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  );
+
+  const boardQuery = useQuery<BoardPayload>({
+    queryKey: ["board", boardId],
+    queryFn: async () => {
+      const res = await fetch(`/api/boards/${boardId}`);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Failed to load board");
+      }
+      return res.json();
+    },
+    refetchInterval: isDragging ? false : 4000,
+    refetchOnWindowFocus: true,
+  });
+
+  const moveTaskMutation = useMutation({
+    mutationFn: async (input: {
+      taskId: string;
+      targetColumnId: string;
+      prevPosition: number | null;
+      nextPosition: number | null;
+    }) => {
+      const res = await fetch(`/api/tasks/${input.taskId}/move`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetColumnId: input.targetColumnId,
+          prevPosition: input.prevPosition,
+          nextPosition: input.nextPosition,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to move task");
+      return json;
+    },
+    onError: (err: Error) => {
+      if (snapshotRef.current) {
+        queryClient.setQueryData(["board", boardId], snapshotRef.current);
+      }
+      toast.error(err.message);
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["board", boardId] });
+      queryClient.invalidateQueries({ queryKey: ["board-activity", boardId] });
+    },
+  });
+
+  const reorderColumnsMutation = useMutation({
+    mutationFn: async (columnIds: string[]) => {
+      const res = await fetch(`/api/boards/${boardId}/columns/reorder`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ columnIds }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to reorder columns");
+      return json;
+    },
+    onError: (err: Error) => {
+      if (snapshotRef.current) {
+        queryClient.setQueryData(["board", boardId], snapshotRef.current);
+      }
+      toast.error(err.message);
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["board", boardId] });
+    },
+  });
+
+  const addColumnMutation = useMutation({
+    mutationFn: async (title: string) => {
+      const res = await fetch(`/api/boards/${boardId}/columns`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to create column");
+      return json;
+    },
+    onSuccess: () => {
+      setAddColOpen(false);
+      setNewColTitle("");
+      queryClient.invalidateQueries({ queryKey: ["board", boardId] });
+      queryClient.invalidateQueries({ queryKey: ["board-activity", boardId] });
+      toast.success("Column added");
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const deleteColumnMutation = useMutation({
+    mutationFn: async (columnId: string) => {
+      const res = await fetch(`/api/columns/${columnId}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to delete column");
+      return json;
+    },
+    onSuccess: () => {
+      setDeletingCol(null);
+      queryClient.invalidateQueries({ queryKey: ["board", boardId] });
+      queryClient.invalidateQueries({ queryKey: ["board-activity", boardId] });
+      toast.success("Column deleted");
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const updateBoardMutation = useMutation({
+    mutationFn: async (input: { title: string; description: string }) => {
+      const res = await fetch(`/api/boards/${boardId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to update board");
+      return json;
+    },
+    onSuccess: () => {
+      setEditBoardOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["board", boardId] });
+      queryClient.invalidateQueries({
+        queryKey: ["workspace-boards", workspaceId],
+      });
+      toast.success("Board updated");
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const deleteBoardMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`/api/boards/${boardId}`, { method: "DELETE" });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to delete board");
+      return json;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["workspace-boards", workspaceId],
+      });
+      queryClient.invalidateQueries({ queryKey: ["workspaces"] });
+      toast.success("Board deleted");
+      router.push(`/workspaces/${workspaceId}`);
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  async function handleAddTask(columnId: string, title: string) {
+    const res = await fetch(`/api/boards/${boardId}/tasks`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ columnId, title }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      toast.error(json.error || "Failed to create task");
+      throw new Error(json.error);
+    }
+    queryClient.invalidateQueries({ queryKey: ["board", boardId] });
+    queryClient.invalidateQueries({ queryKey: ["board-activity", boardId] });
+    queryClient.invalidateQueries({
+      queryKey: ["workspace-boards", workspaceId],
+    });
+  }
+
+  async function handleRenameColumn(columnId: string, title: string) {
+    const res = await fetch(`/api/columns/${columnId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      toast.error(json.error || "Failed to rename column");
+      return;
+    }
+    queryClient.invalidateQueries({ queryKey: ["board", boardId] });
+    queryClient.invalidateQueries({ queryKey: ["board-activity", boardId] });
+    toast.success("Column renamed");
+  }
+
+  const data = boardQuery.data;
+
+  const isFiltered = Boolean(
+    search.trim() ||
+      assigneeFilter !== "ALL" ||
+      priorityFilter !== "ALL" ||
+      overdueOnly
+  );
+
+  const displayedColumns = useMemo(() => {
+    if (!data) return [];
+    if (!isFiltered) return data.columns;
+
+    const queryText = search.trim().toLowerCase();
+
+    return data.columns.map((col) => ({
+      ...col,
+      tasks: col.tasks.filter((task) => {
+        if (queryText) {
+          const matchesText =
+            task.title.toLowerCase().includes(queryText) ||
+            (task.description ?? "").toLowerCase().includes(queryText);
+          if (!matchesText) return false;
+        }
+        if (assigneeFilter === "UNASSIGNED" && task.assigneeId !== null) {
+          return false;
+        }
+        if (
+          assigneeFilter !== "ALL" &&
+          assigneeFilter !== "UNASSIGNED" &&
+          task.assigneeId !== assigneeFilter
+        ) {
+          return false;
+        }
+        if (priorityFilter !== "ALL" && task.priority !== priorityFilter) {
+          return false;
+        }
+        if (overdueOnly && !isOverdue(task.dueDate)) {
+          return false;
+        }
+        return true;
+      }),
+    }));
+  }, [data, isFiltered, search, assigneeFilter, priorityFilter, overdueOnly]);
+
+  function findColumnByDndId(
+    columns: ColumnWithTasks[],
+    dndId: string
+  ): ColumnWithTasks | undefined {
+    if (dndId.startsWith("col:")) {
+      const colId = dndId.slice(4);
+      return columns.find((c) => c.id === colId);
+    }
+    if (dndId.startsWith("task:")) {
+      const taskId = dndId.slice(5);
+      return columns.find((c) => c.tasks.some((t) => t.id === taskId));
+    }
+    return undefined;
+  }
+
+  function handleDragStart(event: DragStartEvent) {
+    if (!data) return;
+    snapshotRef.current = structuredClone(data);
+    const id = String(event.active.id);
+    if (id.startsWith("task:")) {
+      const taskId = id.slice(5);
+      const task = data.columns
+        .flatMap((c) => c.tasks)
+        .find((t) => t.id === taskId);
+      if (task) setActiveDragTask(task);
+    } else if (id.startsWith("col:")) {
+      const colId = id.slice(4);
+      const col = data.columns.find((c) => c.id === colId);
+      if (col) setActiveDragColumn(col);
+    }
+  }
+
+  function handleDragOver(event: DragOverEvent) {
+    const { active, over } = event;
+    if (!over) return;
+    const activeId = String(active.id);
+    const overId = String(over.id);
+
+    if (!activeId.startsWith("task:")) return;
+
+    const current = queryClient.getQueryData<BoardPayload>(["board", boardId]);
+    if (!current) return;
+
+    const sourceCol = findColumnByDndId(current.columns, activeId);
+    const targetCol = findColumnByDndId(current.columns, overId);
+
+    if (!sourceCol || !targetCol || sourceCol.id === targetCol.id) {
+      return;
+    }
+
+    const activeTaskId = activeId.slice(5);
+    const activeTask = sourceCol.tasks.find((t) => t.id === activeTaskId);
+    if (!activeTask) return;
+
+    const nextColumns = current.columns.map((col) => {
+      if (col.id === sourceCol.id) {
+        return {
+          ...col,
+          tasks: col.tasks.filter((t) => t.id !== activeTaskId),
+        };
+      }
+      if (col.id === targetCol.id) {
+        const overIndex = overId.startsWith("task:")
+          ? col.tasks.findIndex((t) => t.id === overId.slice(5))
+          : col.tasks.length;
+        const insertAt = overIndex >= 0 ? overIndex : col.tasks.length;
+        const updatedTasks = [...col.tasks];
+        updatedTasks.splice(insertAt, 0, {
+          ...activeTask,
+          columnId: targetCol.id,
+        });
+        return {
+          ...col,
+          tasks: updatedTasks,
+        };
+      }
+      return col;
+    });
+
+    queryClient.setQueryData<BoardPayload>(["board", boardId], {
+      ...current,
+      columns: nextColumns,
+    });
+  }
+
+  function handleDragEnd(event: DragEndEvent) {
+    const { active, over } = event;
+    const activeId = String(active.id);
+    const overId = over ? String(over.id) : null;
+
+    setActiveDragTask(null);
+    setActiveDragColumn(null);
+
+    if (!overId) {
+      if (snapshotRef.current) {
+        queryClient.setQueryData(["board", boardId], snapshotRef.current);
+      }
+      return;
+    }
+
+    const current = queryClient.getQueryData<BoardPayload>(["board", boardId]);
+    if (!current) return;
+
+    // Column reordering
+    if (activeId.startsWith("col:") && overId.startsWith("col:")) {
+      const fromColId = activeId.slice(4);
+      const toColId = overId.slice(4);
+      if (fromColId === toColId) return;
+
+      const oldIdx = current.columns.findIndex((c) => c.id === fromColId);
+      const newIdx = current.columns.findIndex((c) => c.id === toColId);
+      if (oldIdx < 0 || newIdx < 0) return;
+
+      const reordered = arrayMove(current.columns, oldIdx, newIdx).map(
+        (c, index) => ({ ...c, position: index })
+      );
+
+      queryClient.setQueryData<BoardPayload>(["board", boardId], {
+        ...current,
+        columns: reordered,
+      });
+
+      reorderColumnsMutation.mutate(reordered.map((c) => c.id));
+      return;
+    }
+
+    // Task reordering / cross-column move
+    if (activeId.startsWith("task:")) {
+      const taskId = activeId.slice(5);
+      const targetCol = findColumnByDndId(current.columns, activeId);
+      if (!targetCol) return;
+
+      let finalColumns = current.columns;
+      const oldIdx = targetCol.tasks.findIndex((t) => t.id === taskId);
+
+      if (overId.startsWith("task:")) {
+        const overTaskId = overId.slice(5);
+        const overCol = findColumnByDndId(current.columns, overId);
+        if (overCol && overCol.id === targetCol.id) {
+          const newIdx = targetCol.tasks.findIndex((t) => t.id === overTaskId);
+          if (oldIdx >= 0 && newIdx >= 0 && oldIdx !== newIdx) {
+            finalColumns = current.columns.map((c) =>
+              c.id === targetCol.id
+                ? { ...c, tasks: arrayMove(c.tasks, oldIdx, newIdx) }
+                : c
+            );
+            queryClient.setQueryData<BoardPayload>(["board", boardId], {
+              ...current,
+              columns: finalColumns,
+            });
+          }
+        }
+      }
+
+      const finalCol = finalColumns.find((c) => c.id === targetCol.id);
+      if (!finalCol) return;
+      const finalIdx = finalCol.tasks.findIndex((t) => t.id === taskId);
+      if (finalIdx < 0) return;
+
+      const prevTask = finalIdx > 0 ? finalCol.tasks[finalIdx - 1] : null;
+      const nextTask =
+        finalIdx < finalCol.tasks.length - 1
+          ? finalCol.tasks[finalIdx + 1]
+          : null;
+
+      // Check if anything actually changed from snapshot
+      const snapCol = snapshotRef.current?.columns.find((c) =>
+        c.tasks.some((t) => t.id === taskId)
+      );
+      const snapIdx = snapCol?.tasks.findIndex((t) => t.id === taskId) ?? -1;
+      if (snapCol?.id === finalCol.id && snapIdx === finalIdx) {
+        return;
+      }
+
+      moveTaskMutation.mutate({
+        taskId,
+        targetColumnId: finalCol.id,
+        prevPosition: prevTask?.position ?? null,
+        nextPosition: nextTask?.position ?? null,
+      });
+    }
+  }
+
+  function handleDragCancel() {
+    setActiveDragTask(null);
+    setActiveDragColumn(null);
+    if (snapshotRef.current) {
+      queryClient.setQueryData(["board", boardId], snapshotRef.current);
+    }
+  }
+
+  if (boardQuery.isLoading) {
+    return (
+      <div className="flex h-full flex-col gap-4 p-6">
+        <Skeleton className="h-10 w-72" />
+        <div className="flex gap-4 overflow-hidden">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-[70vh] w-80 shrink-0 rounded-xl" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (boardQuery.isError || !data) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center p-8 text-center">
+        <AlertCircle className="mb-3 size-8 text-destructive" />
+        <p className="font-medium">Unable to load board</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {boardQuery.error instanceof Error
+            ? boardQuery.error.message
+            : "Board not found or you do not have access."}
+        </p>
+        <Button
+          variant="outline"
+          className="mt-4"
+          render={<Link href={`/workspaces/${workspaceId}`} />}
+        >
+          Back to Workspace
+        </Button>
+      </div>
+    );
+  }
+
+  const canBoards = canManageBoards(data.currentUserRole);
+  const canCols = canManageColumns(data.currentUserRole);
+
+  const selectedAssigneeLabel =
+    assigneeFilter === "ALL"
+      ? "All Assignees"
+      : assigneeFilter === "UNASSIGNED"
+        ? "Unassigned"
+        : data.members.find((m) => m.userId === assigneeFilter)?.user.name ??
+          "Assignee";
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {/* Board Header */}
+      <div className="shrink-0 border-b border-border bg-background/95 px-4 py-3 sm:px-6">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="truncate text-lg font-semibold tracking-tight">
+                  {data.board.title}
+                </h1>
+                {canBoards && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label="Board options"
+                        />
+                      }
+                    >
+                      <MoreHorizontal className="size-4" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start">
+                      <DropdownMenuItem
+                        onClick={() => {
+                          setEditBoardTitle(data.board.title);
+                          setEditBoardDesc(data.board.description ?? "");
+                          setEditBoardOpen(true);
+                        }}
+                      >
+                        <Pencil className="mr-2 size-3.5" />
+                        Edit Board
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onClick={() => setDeleteBoardOpen(true)}
+                      >
+                        <Trash2 className="mr-2 size-3.5" />
+                        Delete Board
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </div>
+              {data.board.description && (
+                <p className="truncate text-xs text-muted-foreground">
+                  {data.board.description}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Live Sync Indicator */}
+            <Badge
+              variant="outline"
+              className="gap-1.5 font-normal text-muted-foreground"
+            >
+              <span
+                className={cn(
+                  "size-2 rounded-full",
+                  boardQuery.isFetching || moveTaskMutation.isPending
+                    ? "animate-pulse bg-amber-500"
+                    : "bg-emerald-500"
+                )}
+              />
+              {boardQuery.isFetching || moveTaskMutation.isPending
+                ? "Syncing..."
+                : "Live"}
+            </Badge>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setActivityOpen(true)}
+            >
+              <Activity className="mr-1.5 size-3.5" />
+              Activity
+            </Button>
+
+            {canCols && (
+              <Button size="sm" onClick={() => setAddColOpen(true)}>
+                <Plus className="mr-1.5 size-3.5" />
+                Add Column
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* Search & Filter Bar */}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Search tasks..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="h-8 pl-8 text-xs"
+            />
+          </div>
+
+          <Select
+            value={assigneeFilter}
+            onValueChange={(v) => v && setAssigneeFilter(v)}
+          >
+            <SelectTrigger size="sm" className="w-40 text-xs">
+              <SelectValue>
+                <span>{selectedAssigneeLabel}</span>
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Assignees</SelectItem>
+              <SelectItem value="UNASSIGNED">Unassigned</SelectItem>
+              {data.members.map((m) => (
+                <SelectItem key={m.userId} value={m.userId}>
+                  {m.user.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select
+            value={priorityFilter}
+            onValueChange={(v) => {
+              if (
+                v === "ALL" ||
+                v === "HIGH" ||
+                v === "MEDIUM" ||
+                v === "LOW"
+              ) {
+                setPriorityFilter(v);
+              }
+            }}
+          >
+            <SelectTrigger size="sm" className="w-32 text-xs">
+              <SelectValue>
+                <span>
+                  {priorityFilter === "ALL"
+                    ? "All Priorities"
+                    : priorityFilter}
+                </span>
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Priorities</SelectItem>
+              <SelectItem value="HIGH">HIGH</SelectItem>
+              <SelectItem value="MEDIUM">MEDIUM</SelectItem>
+              <SelectItem value="LOW">LOW</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Button
+            type="button"
+            variant={overdueOnly ? "secondary" : "outline"}
+            size="sm"
+            className="h-7 text-xs"
+            onClick={() => setOverdueOnly((v) => !v)}
+          >
+            Overdue
+          </Button>
+
+          {isFiltered && (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => {
+                  setSearch("");
+                  setAssigneeFilter("ALL");
+                  setPriorityFilter("ALL");
+                  setOverdueOnly(false);
+                }}
+              >
+                <FilterX className="mr-1 size-3.5" />
+                Clear
+              </Button>
+              <span className="text-[11px] text-muted-foreground">
+                Drag-and-drop paused while filters are active
+              </span>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Kanban Columns Canvas */}
+      <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden p-4 sm:p-6">
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCorners}
+          onDragStart={handleDragStart}
+          onDragOver={handleDragOver}
+          onDragEnd={handleDragEnd}
+          onDragCancel={handleDragCancel}
+        >
+          <div className="flex h-full items-start gap-4">
+            <SortableContext
+              items={displayedColumns.map((c) => `col:${c.id}`)}
+              strategy={horizontalListSortingStrategy}
+            >
+              {displayedColumns.map((column) => (
+                <KanbanColumn
+                  key={column.id}
+                  column={column}
+                  canManageColumns={canCols}
+                  isFiltered={isFiltered}
+                  onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+                  onAddTask={handleAddTask}
+                  onRenameColumn={handleRenameColumn}
+                  onRequestDeleteColumn={(col) => setDeletingCol(col)}
+                />
+              ))}
+            </SortableContext>
+
+            {canCols && (
+              <button
+                type="button"
+                onClick={() => setAddColOpen(true)}
+                className="flex h-12 w-72 shrink-0 items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-foreground/30 hover:bg-muted/30 hover:text-foreground"
+              >
+                <Plus className="size-4" />
+                Add Column
+              </button>
+            )}
+          </div>
+
+          <DragOverlay>
+            {activeDragTask ? (
+              <TaskCard
+                task={activeDragTask}
+                onSelect={() => {}}
+                isOverlay
+              />
+            ) : activeDragColumn ? (
+              <div className="w-80 rounded-xl border border-border bg-card p-3 shadow-lg ring-1 ring-foreground/15">
+                <p className="text-sm font-medium">{activeDragColumn.title}</p>
+                <p className="text-xs text-muted-foreground">
+                  {activeDragColumn.tasks.length} tasks
+                </p>
+              </div>
+            ) : null}
+          </DragOverlay>
+        </DndContext>
+      </div>
+
+      {/* Task Detail Sheet */}
+      <TaskDetailSheet
+        taskId={selectedTaskId}
+        boardId={boardId}
+        columns={data.columns}
+        members={data.members}
+        currentUserId={data.currentUserId}
+        currentUserRole={data.currentUserRole}
+        onClose={() => setSelectedTaskId(null)}
+      />
+
+      {/* Board Activity Sheet */}
+      <BoardActivitySheet
+        boardId={boardId}
+        open={activityOpen}
+        onOpenChange={setActivityOpen}
+        onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+      />
+
+      {/* Add Column Dialog */}
+      <Dialog open={addColOpen} onOpenChange={setAddColOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Add Column</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!newColTitle.trim()) return;
+              addColumnMutation.mutate(newColTitle.trim());
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="new-col-title">Column Title</Label>
+              <Input
+                id="new-col-title"
+                placeholder="e.g. QA Testing"
+                value={newColTitle}
+                onChange={(e) => setNewColTitle(e.target.value)}
+                autoFocus
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setAddColOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={addColumnMutation.isPending || !newColTitle.trim()}
+              >
+                {addColumnMutation.isPending ? (
+                  <Loader2 className="mr-2 size-4 animate-spin" />
+                ) : null}
+                Add Column
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Column AlertDialog */}
+      <AlertDialog
+        open={Boolean(deletingCol)}
+        onOpenChange={(open) => !open && setDeletingCol(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete column?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete &quot;{deletingCol?.title}&quot; and
+              all {deletingCol?.tasks.length ?? 0} tasks inside it.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() =>
+                deletingCol && deleteColumnMutation.mutate(deletingCol.id)
+              }
+            >
+              Delete Column
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Edit Board Dialog */}
+      <Dialog open={editBoardOpen} onOpenChange={setEditBoardOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit Board</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (editBoardTitle.trim().length < 2) {
+                toast.error("Board title must be at least 2 characters");
+                return;
+              }
+              updateBoardMutation.mutate({
+                title: editBoardTitle.trim(),
+                description: editBoardDesc.trim(),
+              });
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="board-edit-title">Title</Label>
+              <Input
+                id="board-edit-title"
+                value={editBoardTitle}
+                onChange={(e) => setEditBoardTitle(e.target.value)}
+                autoFocus
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="board-edit-desc">Description</Label>
+              <Textarea
+                id="board-edit-desc"
+                rows={3}
+                value={editBoardDesc}
+                onChange={(e) => setEditBoardDesc(e.target.value)}
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditBoardOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={updateBoardMutation.isPending}>
+                Save
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Board AlertDialog */}
+      <AlertDialog open={deleteBoardOpen} onOpenChange={setDeleteBoardOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete &quot;{data.board.title}&quot;?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete this board and all of its columns,
+              tasks, comments, and activity logs.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => deleteBoardMutation.mutate()}
+            >
+              Delete Board
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

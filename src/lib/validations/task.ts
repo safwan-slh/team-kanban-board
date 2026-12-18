@@ -1,0 +1,43 @@
+import { z } from "zod";
+
+export const createTaskSchema = z.object({
+  columnId: z.string().uuid("Invalid column ID"),
+  title: z
+    .string()
+    .trim()
+    .min(1, "Task title is required")
+    .max(150, "Task title must be at most 150 characters"),
+  description: z
+    .string()
+    .trim()
+    .max(5000, "Description is too long")
+    .optional()
+    .or(z.literal("")),
+  priority: z.enum(["LOW", "MEDIUM", "HIGH"]).optional(),
+  dueDate: z.string().datetime().nullable().optional().or(z.literal("")),
+  assigneeId: z.string().min(1).nullable().optional().or(z.literal("")),
+});
+
+export const updateTaskSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1, "Task title is required")
+    .max(150, "Task title must be at most 150 characters")
+    .optional(),
+  description: z
+    .string()
+    .trim()
+    .max(5000, "Description is too long")
+    .nullable()
+    .optional(),
+  priority: z.enum(["LOW", "MEDIUM", "HIGH"]).optional(),
+  dueDate: z.string().datetime().nullable().optional().or(z.literal("")),
+  assigneeId: z.string().min(1).nullable().optional().or(z.literal("")),
+});
+
+export const moveTaskSchema = z.object({
+  targetColumnId: z.string().uuid("Invalid target column ID"),
+  prevPosition: z.number().finite().nullable().optional(),
+  nextPosition: z.number().finite().nullable().optional(),
+});

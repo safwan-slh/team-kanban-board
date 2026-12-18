@@ -1,0 +1,119 @@
+"use client";
+
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { AlignLeft, Calendar, MessageSquare } from "lucide-react";
+import { PriorityBadge } from "@/components/kanban/priority-badge";
+import { UserAvatar } from "@/components/user-avatar";
+import { formatDueDate, isOverdue } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import type { TaskCardItem } from "@/types/kanban";
+
+interface TaskCardProps {
+  task: TaskCardItem;
+  disabled?: boolean;
+  onSelect: (taskId: string) => void;
+  isOverlay?: boolean;
+}
+
+export function TaskCard({
+  task,
+  disabled = false,
+  onSelect,
+  isOverlay = false,
+}: TaskCardProps) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: `task:${task.id}`,
+    data: {
+      type: "task",
+      task,
+    },
+    disabled: disabled || isOverlay,
+  });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
+  const overdue = isOverdue(task.dueDate);
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      {...attributes}
+      {...listeners}
+      onClick={() => {
+        if (!isDragging) {
+          onSelect(task.id);
+        }
+      }}
+      className={cn(
+        "group relative rounded-lg border border-border bg-card p-3 text-left shadow-xs transition-all select-none",
+        disabled ? "cursor-pointer" : "cursor-grab active:cursor-grabbing",
+        "hover:border-foreground/25 hover:shadow-sm",
+        isDragging && "opacity-35",
+        isOverlay && "rotate-1 shadow-lg ring-1 ring-foreground/15"
+      )}
+    >
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <PriorityBadge priority={task.priority} />
+        {task.dueDate && (
+          <span
+            className={cn(
+              "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium",
+              overdue
+                ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                : "text-muted-foreground"
+            )}
+          >
+            <Calendar className="size-3" />
+            {formatDueDate(task.dueDate)}
+          </span>
+        )}
+      </div>
+
+      <p className="text-sm font-medium leading-snug text-card-foreground">
+        {task.title}
+      </p>
+
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
+          {task.description ? (
+            <span title="Has description" className="inline-flex items-center">
+              <AlignLeft className="size-3.5" />
+            </span>
+          ) : null}
+          {task._count.comments > 0 ? (
+            <span className="inline-flex items-center gap-1">
+              <MessageSquare className="size-3.5" />
+              {task._count.comments}
+            </span>
+          ) : null}
+        </div>
+
+        {task.assignee ? (
+          <span title={`Assigned to ${task.assignee.name}`}>
+            <UserAvatar
+              name={task.assignee.name}
+              image={task.assignee.image}
+              size="sm"
+            />
+          </span>
+        ) : (
+          <span className="text-[11px] text-muted-foreground/60">
+            Unassigned
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,164 @@
+import type {
+  ActivityAction,
+  InvitationStatus,
+  TaskPriority,
+  WorkspaceRole,
+} from "@/generated/prisma/enums";
+
+export interface UserSummary {
+  id: string;
+  name: string;
+  email: string;
+  image: string | null;
+}
+
+export interface WorkspaceSummary {
+  id: string;
+  name: string;
+  role: WorkspaceRole;
+  joinedAt: string;
+  createdAt: string;
+  memberCount: number;
+  boardCount: number;
+}
+
+export interface WorkspaceMemberItem {
+  id: string;
+  userId: string;
+  role: WorkspaceRole;
+  joinedAt?: string;
+  user: UserSummary;
+}
+
+export interface WorkspaceInvitationItem {
+  id: string;
+  email: string | null;
+  token: string;
+  role: WorkspaceRole;
+  status: InvitationStatus;
+  expiresAt: string;
+  createdAt: string;
+  invitedBy: {
+    id: string;
+    name: string;
+  };
+}
+
+export interface PendingUserInvitation {
+  id: string;
+  token: string;
+  role: WorkspaceRole;
+  expiresAt: string;
+  workspace: {
+    id: string;
+    name: string;
+  };
+  invitedBy: {
+    id: string;
+    name: string;
+    email: string;
+  };
+}
+
+export interface BoardSummary {
+  id: string;
+  workspaceId: string;
+  title: string;
+  description: string | null;
+  createdAt: string;
+  updatedAt: string;
+  columnCount: number;
+  taskCount: number;
+}
+
+export interface TaskCardItem {
+  id: string;
+  columnId: string;
+  title: string;
+  description: string | null;
+  priority: TaskPriority;
+  position: number;
+  dueDate: string | null;
+  assigneeId: string | null;
+  creatorId: string;
+  createdAt: string;
+  updatedAt: string;
+  assignee: UserSummary | null;
+  creator: UserSummary;
+  _count: {
+    comments: number;
+  };
+}
+
+export interface ColumnWithTasks {
+  id: string;
+  boardId: string;
+  title: string;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+  tasks: TaskCardItem[];
+}
+
+export interface BoardPayload {
+  board: {
+    id: string;
+    workspaceId: string;
+    title: string;
+    description: string | null;
+    createdAt: string;
+    updatedAt: string;
+  };
+  currentUserId: string;
+  currentUserRole: WorkspaceRole;
+  members: WorkspaceMemberItem[];
+  columns: ColumnWithTasks[];
+}
+
+export interface CommentItem {
+  id: string;
+  taskId: string;
+  authorId: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+  author: UserSummary;
+}
+
+export interface ActivityLogItem {
+  id: string;
+  boardId: string;
+  taskId: string | null;
+  actorId: string;
+  action: ActivityAction;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+  actor: UserSummary;
+  task?: {
+    id: string;
+    title: string;
+  } | null;
+}
+
+export interface TaskDetailPayload {
+  id: string;
+  columnId: string;
+  title: string;
+  description: string | null;
+  priority: TaskPriority;
+  position: number;
+  dueDate: string | null;
+  assigneeId: string | null;
+  creatorId: string;
+  createdAt: string;
+  updatedAt: string;
+  column: {
+    id: string;
+    title: string;
+    boardId: string;
+  };
+  assignee: UserSummary | null;
+  creator: UserSummary;
+  comments: CommentItem[];
+  activities: ActivityLogItem[];
+}
