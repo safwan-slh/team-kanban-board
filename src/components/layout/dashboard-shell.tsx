@@ -11,7 +11,6 @@ import {
   Link2,
   Loader2,
   LogOut,
-  Mail,
   Menu,
   Plus,
   Settings,
@@ -23,6 +22,7 @@ import { useParams, usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { AvatarGroup, AvatarGroupCount } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -55,6 +55,7 @@ import { cn } from "@/lib/utils";
 import type {
   BoardSummary,
   PendingUserInvitation,
+  WorkspaceMemberItem,
   WorkspaceSummary,
 } from "@/types/kanban";
 
@@ -129,6 +130,18 @@ export function DashboardShell({
     enabled: Boolean(activeWorkspaceId),
   });
 
+  const membersQuery = useQuery<{
+    members: WorkspaceMemberItem[];
+  }>({
+    queryKey: ["workspace-members", activeWorkspaceId],
+    queryFn: async () => {
+      const res = await fetch(`/api/workspaces/${activeWorkspaceId}/members`);
+      if (!res.ok) throw new Error("Failed to load members");
+      return res.json();
+    },
+    enabled: Boolean(activeWorkspaceId),
+  });
+
   const createWorkspaceMutation = useMutation({
     mutationFn: async (name: string) => {
       const res = await fetch("/api/workspaces", {
@@ -182,6 +195,9 @@ export function DashboardShell({
   }
 
   const boards = boardsQuery.data?.boards ?? [];
+  const workspaceMembers = membersQuery.data?.members ?? [];
+  const visibleMembers = workspaceMembers.slice(0, 4);
+  const overflowMemberCount = Math.max(0, workspaceMembers.length - 4);
   const activeRole =
     boardsQuery.data?.currentUserRole ?? activeWorkspace?.role;
   const activeBoard = params?.boardId
@@ -425,7 +441,7 @@ export function DashboardShell({
           <div className="space-y-1">
             <div className="flex items-center justify-between px-2">
               <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                main menu
+                MAIN MENU
               </p>
             </div>
             <Link
@@ -509,18 +525,18 @@ export function DashboardShell({
       </aside>
 
       {/* Main Content Inset Panel */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden lg:py-2 lg:pr-2">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden lg:py-2.5 lg:pr-2.5">
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-xl lg:border lg:border-border/70 lg:shadow-sm">
           {/* Top Navbar with Breadcrumbs */}
           <header className="flex h-13 shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background/95 px-4 backdrop-blur-sm sm:px-6">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
               <SheetTrigger
                 render={
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    className="lg:hidden"
+                    className="shrink-0 lg:hidden"
                   />
                 }
               >
@@ -538,9 +554,9 @@ export function DashboardShell({
 
             <nav
               aria-label="Breadcrumb"
-              className="hidden md:flex min-w-0 items-center gap-1.5 text-sm "
+              className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto text-sm no-scrollbar"
             >
-              <ol className="flex min-w-0 items-center gap-1.5">
+              <ol className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
                 {breadcrumbs.map((crumb, index) => {
                   const isLast = index === breadcrumbs.length - 1;
                   return (
@@ -554,12 +570,12 @@ export function DashboardShell({
                       {crumb.href && !isLast ? (
                         <Link
                           href={crumb.href}
-                          className="max-w-[120px] truncate text-muted-foreground transition-colors hover:text-foreground sm:max-w-[180px]"
+                          className="max-w-[110px] truncate text-muted-foreground transition-colors hover:text-foreground sm:max-w-[180px]"
                         >
                           {crumb.label}
                         </Link>
                       ) : (
-                        <span className="max-w-[160px] truncate font-medium text-foreground sm:max-w-[260px]">
+                        <span className="max-w-[150px] truncate font-medium text-foreground sm:max-w-[260px]">
                           {crumb.label}
                         </span>
                       )}
@@ -567,83 +583,41 @@ export function DashboardShell({
                   );
                 })}
               </ol>
+              
             </nav>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <Button
-              type="button"
-              variant={pendingInvitations.length > 0 ? "secondary" : "ghost"}
-              size="sm"
-              className="hidden h-8 gap-1.5 px-2.5 text-xs sm:inline-flex"
-              onClick={() => {
-                setJoinDefaultTab(
-                  pendingInvitations.length > 0 ? "email" : "link"
-                );
-                setJoinWsOpen(true);
-              }}
+          {activeWorkspaceId && visibleMembers.length > 0 && (
+            <Link
+              href={`/workspaces/${activeWorkspaceId}/members`}
+              className="flex shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-2 transition-colors hover:bg-muted/70"
+              title={`Workspace members (${workspaceMembers.length})`}
             >
-              {pendingInvitations.length > 0 ? (
-                <Mail className="size-3.5" />
-              ) : (
-                <Link2 className="size-3.5" />
-              )}
-              <span>
-                {pendingInvitations.length > 0 ? "Invites" : "Join"}
+              <AvatarGroup>
+                {visibleMembers.map((member) => (
+                  <span
+                    key={member.id}
+                    title={`${member.user.name} (${member.role})`}
+                  >
+                    <UserAvatar
+                      name={member.user.name}
+                      image={member.user.image}
+                      size="sm"
+                      className="ring-2 ring-background"
+                    />
+                  </span>
+                ))}
+                {overflowMemberCount > 0 && (
+                  <AvatarGroupCount className="size-6 text-[10px] font-medium">
+                    +{overflowMemberCount}
+                  </AvatarGroupCount>
+                )}
+              </AvatarGroup>
+              <span className="hidden text-xs text-muted-foreground sm:inline">
+                {workspaceMembers.length}
               </span>
-              {pendingInvitations.length > 0 && (
-                <Badge className="h-4 px-1.5 text-[10px]">
-                  {pendingInvitations.length}
-                </Badge>
-              )}
-            </Button>
-
-            <ThemeToggle />
-
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="rounded-full"
-                    aria-label="Account menu"
-                  />
-                }
-              >
-                <UserAvatar name={user.name} image={user.image} size="sm" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent className="w-52" align="end">
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel className="font-normal">
-                    <p className="truncate text-xs font-medium text-foreground">
-                      {user.name}
-                    </p>
-                    <p className="truncate text-[11px] text-muted-foreground">
-                      {user.email}
-                    </p>
-                  </DropdownMenuLabel>
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => router.push("/profile")}>
-                  <UserIcon className="mr-2 size-3.5" />
-                  Profile Settings
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => router.push("/workspaces")}>
-                  <LayoutGrid className="mr-2 size-3.5" />
-                  All Workspaces
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  variant="destructive"
-                  onClick={handleSignOut}
-                >
-                  <LogOut className="mr-2 size-3.5" />
-                  Sign Out
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
+            </Link>
+          )}
         </header>
 
           <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
