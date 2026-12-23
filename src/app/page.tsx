@@ -32,10 +32,19 @@ export default async function HomePage() {
           </Link>
           <div className="flex items-center gap-2">
             <ThemeToggle />
-            <Button variant="ghost" size="sm" render={<Link href="/login" />}>
+            <Button
+              variant="ghost"
+              size="sm"
+              nativeButton={false}
+              render={<Link href="/login" />}
+            >
               Sign In
             </Button>
-            <Button size="sm" render={<Link href="/register" />}>
+            <Button
+              size="sm"
+              nativeButton={false}
+              render={<Link href="/register" />}
+            >
               Get Started
             </Button>
           </div>
@@ -58,11 +67,20 @@ export default async function HomePage() {
           </p>
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Button size="lg" render={<Link href="/register" />}>
+            <Button
+              size="lg"
+              nativeButton={false}
+              render={<Link href="/register" />}
+            >
               Create Workspace
               <ArrowRight className="ml-1.5 size-4" />
             </Button>
-            <Button size="lg" variant="outline" render={<Link href="/login" />}>
+            <Button
+              size="lg"
+              variant="outline"
+              nativeButton={false}
+              render={<Link href="/login" />}
+            >
               Sign In to Demo
             </Button>
           </div>
@@ -118,7 +136,12 @@ export default async function HomePage() {
                   </p>
                 </div>
               </div>
-              <Button variant="outline" size="sm" render={<Link href="/login" />}>
+              <Button
+                variant="outline"
+                size="sm"
+                nativeButton={false}
+                render={<Link href="/login" />}
+              >
                 Open Sign In
               </Button>
             </div>

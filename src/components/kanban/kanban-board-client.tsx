@@ -571,6 +571,7 @@ export function KanbanBoardClient({
         <Button
           variant="outline"
           className="mt-4"
+          nativeButton={false}
           render={<Link href={`/workspaces/${workspaceId}`} />}
         >
           Back to Workspace

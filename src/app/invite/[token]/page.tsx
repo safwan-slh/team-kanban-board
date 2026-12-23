@@ -160,6 +160,7 @@ export default function InviteAcceptPage() {
                 <Button
                   variant="outline"
                   className="w-full"
+                  nativeButton={false}
                   render={<Link href="/workspaces" />}
                 >
                   Go to Workspaces
@@ -227,6 +228,7 @@ export default function InviteAcceptPage() {
                 {inv.isAlreadyMember ? (
                   <Button
                     className="w-full"
+                    nativeButton={false}
                     render={<Link href={`/workspaces/${inv.workspace.id}`} />}
                   >
                     Open Workspace
@@ -235,6 +237,7 @@ export default function InviteAcceptPage() {
                   <Button
                     variant="outline"
                     className="w-full"
+                    nativeButton={false}
                     render={<Link href="/workspaces" />}
                   >
                     Back to Workspaces
@@ -280,6 +283,7 @@ export default function InviteAcceptPage() {
                   <div className="grid w-full gap-2">
                     <Button
                       className="w-full"
+                      nativeButton={false}
                       render={
                         <Link
                           href={`/login?redirect=${encodeURIComponent(`/invite/${token}`)}`}
@@ -291,6 +295,7 @@ export default function InviteAcceptPage() {
                     <Button
                       variant="outline"
                       className="w-full"
+                      nativeButton={false}
                       render={
                         <Link
                           href={`/register?redirect=${encodeURIComponent(`/invite/${token}`)}`}

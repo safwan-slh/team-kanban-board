@@ -204,6 +204,7 @@ export default function WorkspaceOverviewPage() {
           <Button
             variant="outline"
             size="sm"
+            nativeButton={false}
             render={<Link href={`/workspaces/${workspaceId}/members`} />}
           >
             <Users className="mr-1.5 size-4" />
@@ -301,6 +302,7 @@ export default function WorkspaceOverviewPage() {
                 <Button
                   variant="ghost"
                   size="xs"
+                  nativeButton={false}
                   render={
                     <Link
                       href={`/workspaces/${workspaceId}/boards/${board.id}`}

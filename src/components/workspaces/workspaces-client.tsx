@@ -251,6 +251,7 @@ export function WorkspacesClient() {
                   variant="ghost"
                   size="sm"
                   className="ml-auto"
+                  nativeButton={false}
                   render={<Link href={`/workspaces/${ws.id}`} />}
                 >
                   Open
