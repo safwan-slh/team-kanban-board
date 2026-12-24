@@ -6,6 +6,7 @@ import {
   requireBoardAccess,
 } from "@/lib/auth-guard";
 import { getPositionBetween } from "@/lib/fractional-index";
+import { createNotifications } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
 import { canCreateOrEditTask } from "@/lib/rbac";
 import { createTaskSchema } from "@/lib/validations/task";
@@ -158,6 +159,21 @@ export async function POST(request: Request, { params }: Params) {
           columnTitle: column.title,
         },
       });
+
+      if (assigneeId) {
+        await createNotifications(tx, [
+          {
+            recipientId: assigneeId,
+            actorId: session.user.id,
+            workspaceId: board.workspaceId,
+            boardId,
+            taskId: created.id,
+            type: "TASK_ASSIGNED",
+            title: `assigned you to "${created.title}"`,
+            body: created.description,
+          },
+        ]);
+      }
 
       return {
         ...created,

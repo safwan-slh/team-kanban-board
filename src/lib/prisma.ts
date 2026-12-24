@@ -31,7 +31,12 @@ function createPrismaClient() {
 function hasLatestDelegates(client: PrismaClient | undefined): client is PrismaClient {
   if (!client) return false;
   const record = client as unknown as Record<string, unknown>;
-  return "label" in record && "taskLabel" in record && "subtask" in record;
+  return (
+    "label" in record &&
+    "taskLabel" in record &&
+    "subtask" in record &&
+    "notification" in record
+  );
 }
 
 export const prisma = hasLatestDelegates(globalForPrisma.prisma)

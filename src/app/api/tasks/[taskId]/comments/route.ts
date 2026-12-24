@@ -5,6 +5,11 @@ import {
   handleApiError,
   requireTaskAccess,
 } from "@/lib/auth-guard";
+import { extractMentionedUserIds } from "@/lib/mentions";
+import {
+  createNotifications,
+  type CreateNotificationInput,
+} from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
 import { canCreateComment } from "@/lib/rbac";
 import { createCommentSchema } from "@/lib/validations/comment";
@@ -51,6 +56,70 @@ export async function POST(request: Request, { params }: Params) {
           taskTitle: task.title,
         },
       });
+
+      const workspaceMembers = await tx.workspaceMember.findMany({
+        where: { workspaceId: board.workspaceId },
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
+        },
+      });
+
+      const mentionedUserIds = extractMentionedUserIds(
+        parsed.content,
+        workspaceMembers.map((m) => m.user)
+      );
+
+      const notificationPayloads: CreateNotificationInput[] = [];
+
+      for (const recipientId of mentionedUserIds) {
+        notificationPayloads.push({
+          recipientId,
+          actorId: session.user.id,
+          workspaceId: board.workspaceId,
+          boardId: board.id,
+          taskId,
+          commentId: created.id,
+          type: "COMMENT_MENTION",
+          title: `mentioned you in "${task.title}"`,
+          body: parsed.content,
+        });
+      }
+
+      if (task.assigneeId) {
+        notificationPayloads.push({
+          recipientId: task.assigneeId,
+          actorId: session.user.id,
+          workspaceId: board.workspaceId,
+          boardId: board.id,
+          taskId,
+          commentId: created.id,
+          type: "TASK_COMMENTED",
+          title: `commented on "${task.title}"`,
+          body: parsed.content,
+        });
+      }
+
+      if (task.creatorId) {
+        notificationPayloads.push({
+          recipientId: task.creatorId,
+          actorId: session.user.id,
+          workspaceId: board.workspaceId,
+          boardId: board.id,
+          taskId,
+          commentId: created.id,
+          type: "TASK_COMMENTED",
+          title: `commented on "${task.title}"`,
+          body: parsed.content,
+        });
+      }
+
+      await createNotifications(tx, notificationPayloads);
 
       return created;
     });

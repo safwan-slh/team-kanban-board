@@ -45,7 +45,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { BoardActivitySheet } from "@/components/kanban/board-activity-sheet";
@@ -131,13 +131,16 @@ import type { BoardPayload, ColumnWithTasks, TaskCardItem } from "@/types/kanban
 interface KanbanBoardClientProps {
   workspaceId: string;
   boardId: string;
+  initialTaskId?: string | null;
 }
 
 export function KanbanBoardClient({
   workspaceId,
   boardId,
+  initialTaskId = null,
 }: KanbanBoardClientProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const queryClient = useQueryClient();
 
   const [activeDragTask, setActiveDragTask] = useState<TaskCardItem | null>(
@@ -162,7 +165,32 @@ export function KanbanBoardClient({
   const [listGroupBy, setListGroupBy] = useState<ListGroupByOption>("none");
 
   // Drawers & Dialogs
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const taskParam = searchParams.get("task");
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(
+    taskParam ?? initialTaskId
+  );
+  const [prevTaskParam, setPrevTaskParam] = useState<string | null>(taskParam);
+  if (taskParam !== prevTaskParam) {
+    setPrevTaskParam(taskParam);
+    if (taskParam) {
+      setSelectedTaskId(taskParam);
+    }
+  }
+
+  const handleCloseTaskSheet = useCallback(() => {
+    setSelectedTaskId(null);
+    if (searchParams.get("task")) {
+      const next = new URLSearchParams(searchParams.toString());
+      next.delete("task");
+      const qs = next.toString();
+      router.replace(
+        qs
+          ? `/workspaces/${workspaceId}/boards/${boardId}?${qs}`
+          : `/workspaces/${workspaceId}/boards/${boardId}`,
+        { scroll: false }
+      );
+    }
+  }, [boardId, router, searchParams, workspaceId]);
   const [createTaskOpen, setCreateTaskOpen] = useState(false);
   const [createTaskColumnId, setCreateTaskColumnId] = useState<string | null>(
     null
@@ -1848,7 +1876,7 @@ export function KanbanBoardClient({
         boardLabels={data.labels}
         currentUserId={data.currentUserId}
         currentUserRole={data.currentUserRole}
-        onClose={() => setSelectedTaskId(null)}
+        onClose={handleCloseTaskSheet}
       />
 
       {/* Board Activity Sheet */}

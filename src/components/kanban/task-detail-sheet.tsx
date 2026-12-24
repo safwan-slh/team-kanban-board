@@ -11,7 +11,6 @@ import {
   MessageSquare,
   Pencil,
   Plus,
-  Send,
   Tag,
   Trash2,
   X,
@@ -19,6 +18,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { MarkdownPreview } from "@/components/kanban/markdown-preview";
+import { MentionCommentInput } from "@/components/kanban/mention-comment-input";
 import { PriorityBadge } from "@/components/kanban/priority-badge";
 import {
   AlertDialog,
@@ -56,6 +56,7 @@ import { UserAvatar } from "@/components/user-avatar";
 import type { TaskPriority, WorkspaceRole } from "@/generated/prisma/enums";
 import { getLabelColor } from "@/lib/board-colors";
 import { formatActivityMessage, formatRelativeTime } from "@/lib/format";
+import { tokenizeMentions } from "@/lib/mentions";
 import { canDeleteTask, canModifyComment } from "@/lib/rbac";
 import { cn } from "@/lib/utils";
 import type {
@@ -95,6 +96,7 @@ export function TaskDetailSheet({
     "preview"
   );
   const initializedTaskIdRef = useRef<string | null>(null);
+  const commentsEndRef = useRef<HTMLDivElement>(null);
   const [newSubtaskTitle, setNewSubtaskTitle] = useState("");
   const [editingSubtaskId, setEditingSubtaskId] = useState<string | null>(null);
   const [editingSubtaskTitle, setEditingSubtaskTitle] = useState("");
@@ -219,6 +221,14 @@ export function TaskDetailSheet({
     onSuccess: () => {
       setCommentText("");
       invalidateBoardAndTask();
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          commentsEndRef.current?.scrollIntoView({
+            behavior: "smooth",
+            block: "end",
+          });
+        }, 120);
+      });
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -324,8 +334,8 @@ export function TaskDetailSheet({
 
   return (
     <Sheet open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
-      <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-xl">
-        <SheetHeader className="border-b border-border px-5 py-4 pr-12">
+      <SheetContent className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+        <SheetHeader className="shrink-0 border-b border-border px-5 py-4 pr-12">
           <div className="flex items-center justify-between gap-2">
             {task ? (
               <div className="flex items-center gap-2">
@@ -391,8 +401,8 @@ export function TaskDetailSheet({
             Loading task...
           </div>
         ) : (
-          <ScrollArea className="flex-1">
-            <div className="space-y-6 p-5">
+          <ScrollArea className="min-h-0 flex-1">
+            <div className="space-y-6 p-5 pb-8">
               {/* Editable Title & Description */}
               <div className="space-y-3">
                 <Input
@@ -922,36 +932,14 @@ export function TaskDetailSheet({
                 </TabsList>
 
                 <TabsContent value="comments" className="mt-4 space-y-4">
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const trimmed = commentText.trim();
-                      if (!trimmed) return;
-                      addCommentMutation.mutate(trimmed);
-                    }}
-                    className="flex gap-2"
-                  >
-                    <Input
-                      placeholder="Write a comment..."
-                      value={commentText}
-                      onChange={(e) => setCommentText(e.target.value)}
-                      disabled={addCommentMutation.isPending}
-                    />
-                    <Button
-                      type="submit"
-                      size="icon"
-                      disabled={
-                        addCommentMutation.isPending || !commentText.trim()
-                      }
-                      aria-label="Send comment"
-                    >
-                      {addCommentMutation.isPending ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : (
-                        <Send className="size-4" />
-                      )}
-                    </Button>
-                  </form>
+                  <MentionCommentInput
+                    value={commentText}
+                    onChange={setCommentText}
+                    onSubmit={(trimmed) => addCommentMutation.mutate(trimmed)}
+                    members={members}
+                    currentUserId={currentUserId}
+                    isSubmitting={addCommentMutation.isPending}
+                  />
 
                   {task.comments.length === 0 ? (
                     <p className="py-6 text-center text-xs text-muted-foreground">
@@ -1064,12 +1052,38 @@ export function TaskDetailSheet({
                               </form>
                             ) : (
                               <p className="mt-2 text-sm whitespace-pre-wrap text-foreground/90">
-                                {comment.content}
+                                {tokenizeMentions(
+                                  comment.content,
+                                  members.map((m) => ({
+                                    id: m.userId,
+                                    name: m.user.name,
+                                    email: m.user.email,
+                                  }))
+                                ).map((token, idx) =>
+                                  token.type === "mention" ? (
+                                    <span
+                                      key={`${comment.id}-m-${idx}`}
+                                      className={cn(
+                                        "inline-block rounded px-1 py-0.25 text-xs font-medium",
+                                        token.userId === currentUserId
+                                          ? "bg-primary/15 text-primary ring-1 ring-primary/25"
+                                          : "bg-muted text-foreground"
+                                      )}
+                                    >
+                                      {token.text}
+                                    </span>
+                                  ) : (
+                                    <span key={`${comment.id}-t-${idx}`}>
+                                      {token.text}
+                                    </span>
+                                  )
+                                )}
                               </p>
                             )}
                           </div>
                         );
                       })}
+                      <div ref={commentsEndRef} />
                     </div>
                   )}
                 </TabsContent>

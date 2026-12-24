@@ -1,6 +1,7 @@
 import type {
   ActivityAction,
   InvitationStatus,
+  NotificationType,
   TaskPriority,
   WorkspaceRole,
 } from "@/generated/prisma/enums";
@@ -192,4 +193,37 @@ export interface TaskDetailPayload {
   subtasks: SubtaskItem[];
   comments: CommentItem[];
   activities: ActivityLogItem[];
+}
+
+export interface NotificationItem {
+  id: string;
+  recipientId: string;
+  actorId: string;
+  workspaceId: string;
+  boardId: string | null;
+  taskId: string | null;
+  commentId: string | null;
+  type: NotificationType;
+  title: string;
+  body: string | null;
+  readAt: string | null;
+  createdAt: string;
+  actor: UserSummary;
+  workspace: {
+    id: string;
+    name: string;
+  };
+  board: {
+    id: string;
+    title: string;
+  } | null;
+  task: {
+    id: string;
+    title: string;
+  } | null;
+}
+
+export interface NotificationsPayload {
+  notifications: NotificationItem[];
+  unreadCount: number;
 }
