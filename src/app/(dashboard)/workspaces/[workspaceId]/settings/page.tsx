@@ -181,6 +181,10 @@ export default function WorkspaceSettingsPage() {
 
   const workspace = wsQuery.data.workspace;
   const role = workspace.role;
+  const trimmedName = name.trim();
+  const hasNameChanged = trimmedName !== workspace.name.trim();
+  const canSaveName =
+    hasNameChanged && trimmedName.length >= 2 && !renameMutation.isPending;
   const members = membersQuery.data?.members ?? [];
   const currentUserId = membersQuery.data?.currentUserId;
   const transferCandidates = members.filter((m) => m.userId !== currentUserId);
@@ -213,11 +217,12 @@ export default function WorkspaceSettingsPage() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (name.trim().length < 2) {
+              if (!hasNameChanged) return;
+              if (trimmedName.length < 2) {
                 toast.error("Workspace name must be at least 2 characters");
                 return;
               }
-              renameMutation.mutate(name.trim());
+              renameMutation.mutate(trimmedName);
             }}
             className="space-y-4"
           >
@@ -232,7 +237,7 @@ export default function WorkspaceSettingsPage() {
             </div>
             {canEditWorkspace(role) && (
               <div className="flex justify-end">
-                <Button type="submit" disabled={renameMutation.isPending}>
+                <Button type="submit" disabled={!canSaveName}>
                   {renameMutation.isPending ? (
                     <Loader2 className="mr-2 size-4 animate-spin" />
                   ) : (

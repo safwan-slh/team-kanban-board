@@ -13,11 +13,14 @@ import {
   Loader2,
   LogOut,
   Menu,
+  MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
   Plus,
   Search,
   Settings,
+  Trash2,
   User as UserIcon,
   UserCheck,
   Users,
@@ -39,6 +42,16 @@ import {
 import { toast } from "sonner";
 import { GlobalQuickSwitcher } from "@/components/layout/global-quick-switcher";
 import { NotificationBell } from "@/components/notifications/notification-bell";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -63,6 +76,7 @@ import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Tooltip,
   TooltipContent,
@@ -148,6 +162,10 @@ export function DashboardShell({
   const [createBoardOpen, setCreateBoardOpen] = useState(false);
   const [boardsExpanded, setBoardsExpanded] = useState(true);
   const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
+  const [editingBoard, setEditingBoard] = useState<BoardSummary | null>(null);
+  const [editBoardTitle, setEditBoardTitle] = useState("");
+  const [editBoardDesc, setEditBoardDesc] = useState("");
+  const [deletingBoard, setDeletingBoard] = useState<BoardSummary | null>(null);
 
   const sidebarCollapsed = useSyncExternalStore(
     subscribeSidebarCollapsed,
@@ -266,6 +284,73 @@ export function DashboardShell({
     },
     onError: (err: Error) => toast.error(err.message),
   });
+
+  const updateBoardMutation = useMutation({
+    mutationFn: async (input: {
+      boardId: string;
+      title: string;
+      description: string;
+    }) => {
+      const res = await fetch(`/api/boards/${input.boardId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: input.title,
+          description: input.description,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to update board");
+      return json;
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: ["workspace-boards", activeWorkspaceId],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["workspace-overview", activeWorkspaceId],
+      });
+      queryClient.invalidateQueries({ queryKey: ["board", variables.boardId] });
+      setEditingBoard(null);
+      toast.success("Board updated");
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const deleteBoardMutation = useMutation({
+    mutationFn: async (boardId: string) => {
+      const res = await fetch(`/api/boards/${boardId}`, { method: "DELETE" });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to delete board");
+      return json;
+    },
+    onSuccess: (_data, deletedId) => {
+      queryClient.invalidateQueries({
+        queryKey: ["workspace-boards", activeWorkspaceId],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["workspace-overview", activeWorkspaceId],
+      });
+      queryClient.invalidateQueries({ queryKey: ["workspaces"] });
+      setDeletingBoard(null);
+      toast.success("Board deleted");
+      if (params?.boardId === deletedId && activeWorkspaceId) {
+        router.push(`/workspaces/${activeWorkspaceId}`);
+      }
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  async function copyBoardLink(boardId: string) {
+    if (!activeWorkspaceId) return;
+    try {
+      const url = `${window.location.origin}/workspaces/${activeWorkspaceId}/boards/${boardId}`;
+      await navigator.clipboard.writeText(url);
+      toast.success("Board link copied");
+    } catch {
+      toast.error("Failed to copy link");
+    }
+  }
 
   async function handleSignOut() {
     await signOut();
@@ -639,38 +724,103 @@ export function DashboardShell({
                   ) : (
                     boards.map((board) => {
                       const isActive = params?.boardId === board.id;
+                      const canManage = Boolean(
+                        activeRole && canManageBoards(activeRole)
+                      );
+
+                      if (isCollapsed) {
+                        return (
+                          <SidebarTooltip
+                            key={board.id}
+                            label={`${board.title} (${board.taskCount})`}
+                            enabled={isCollapsed}
+                          >
+                            <Link
+                              href={`/workspaces/${activeWorkspaceId}/boards/${board.id}`}
+                              onClick={() => setMobileOpen(false)}
+                              className={cn(
+                                "flex size-9 items-center justify-center rounded-md text-sm transition-colors",
+                                isActive
+                                  ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                                  : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                              )}
+                            >
+                              <FolderKanban className="size-4 shrink-0" />
+                            </Link>
+                          </SidebarTooltip>
+                        );
+                      }
+
                       return (
-                        <SidebarTooltip
+                        <div
                           key={board.id}
-                          label={`${board.title} (${board.taskCount})`}
-                          enabled={isCollapsed}
+                          className={cn(
+                            "group/board flex items-center rounded-md text-sm transition-colors",
+                            isActive
+                              ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                              : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                          )}
                         >
                           <Link
                             href={`/workspaces/${activeWorkspaceId}/boards/${board.id}`}
                             onClick={() => setMobileOpen(false)}
-                            className={cn(
-                              "flex items-center rounded-md text-sm transition-colors",
-                              isCollapsed
-                                ? "size-9 justify-center"
-                                : "justify-between gap-2 px-2 py-1.5",
-                              isActive
-                                ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                                : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
-                            )}
+                            className="flex min-w-0 flex-1 items-center justify-between gap-2 py-1.5 pl-2 pr-1"
                           >
                             <span className="flex min-w-0 items-center gap-2">
                               <FolderKanban className="size-4 shrink-0" />
-                              {!isCollapsed && (
-                                <span className="truncate">{board.title}</span>
-                              )}
+                              <span className="truncate">{board.title}</span>
                             </span>
-                            {!isCollapsed && board.taskCount > 0 && (
-                              <span className="text-[11px] tabular-nums text-muted-foreground">
+                            {board.taskCount > 0 && (
+                              <span className="text-[11px] tabular-nums text-muted-foreground group-hover/board:hidden">
                                 {board.taskCount}
                               </span>
                             )}
                           </Link>
-                        </SidebarTooltip>
+
+                          <DropdownMenu>
+                            <DropdownMenuTrigger
+                              render={
+                                <button
+                                  type="button"
+                                  aria-label={`Options for ${board.title}`}
+                                  className="mr-1 flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-sidebar-accent hover:text-foreground focus-visible:opacity-100 group-hover/board:opacity-100 data-[popup-open]:opacity-100"
+                                />
+                              }
+                            >
+                              <MoreHorizontal className="size-3.5" />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start" side="right">
+                              <DropdownMenuItem
+                                onClick={() => copyBoardLink(board.id)}
+                              >
+                                <Link2 className="mr-2 size-3.5" />
+                                Copy Link
+                              </DropdownMenuItem>
+                              {canManage && (
+                                <>
+                                  <DropdownMenuItem
+                                    onClick={() => {
+                                      setEditingBoard(board);
+                                      setEditBoardTitle(board.title);
+                                      setEditBoardDesc(board.description ?? "");
+                                    }}
+                                  >
+                                    <Pencil className="mr-2 size-3.5" />
+                                    Edit Board
+                                  </DropdownMenuItem>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem
+                                    variant="destructive"
+                                    onClick={() => setDeletingBoard(board)}
+                                  >
+                                    <Trash2 className="mr-2 size-3.5" />
+                                    Delete Board
+                                  </DropdownMenuItem>
+                                </>
+                              )}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
                       );
                     })
                   ))}
@@ -1141,6 +1291,95 @@ export function DashboardShell({
           onOpenChange={setCreateBoardOpen}
         />
       )}
+
+      {/* Edit Board Dialog (from Sidebar) */}
+      <Dialog
+        open={Boolean(editingBoard)}
+        onOpenChange={(open) => !open && setEditingBoard(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit Board</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!editingBoard) return;
+              if (editBoardTitle.trim().length < 2) {
+                toast.error("Board title must be at least 2 characters");
+                return;
+              }
+              updateBoardMutation.mutate({
+                boardId: editingBoard.id,
+                title: editBoardTitle.trim(),
+                description: editBoardDesc.trim(),
+              });
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="sidebar-edit-board-title">Title</Label>
+              <Input
+                id="sidebar-edit-board-title"
+                value={editBoardTitle}
+                onChange={(e) => setEditBoardTitle(e.target.value)}
+                autoFocus
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="sidebar-edit-board-desc">Description</Label>
+              <Textarea
+                id="sidebar-edit-board-desc"
+                rows={3}
+                value={editBoardDesc}
+                onChange={(e) => setEditBoardDesc(e.target.value)}
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditingBoard(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={updateBoardMutation.isPending}>
+                {updateBoardMutation.isPending ? (
+                  <Loader2 className="mr-2 size-4 animate-spin" />
+                ) : null}
+                Save
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Board AlertDialog (from Sidebar) */}
+      <AlertDialog
+        open={Boolean(deletingBoard)}
+        onOpenChange={(open) => !open && setDeletingBoard(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete board?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete &quot;{deletingBoard?.title}&quot;
+              and all its columns, tasks, comments, and activity logs.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() =>
+                deletingBoard && deleteBoardMutation.mutate(deletingBoard.id)
+              }
+            >
+              Delete Board
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <JoinWorkspaceDialog
         open={joinWsOpen}
         onOpenChange={setJoinWsOpen}
