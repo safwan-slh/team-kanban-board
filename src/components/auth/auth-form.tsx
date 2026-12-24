@@ -59,6 +59,7 @@ export function AuthForm({ mode, oauthProviders }: AuthFormProps) {
     rawRedirect && rawRedirect.startsWith("/") ? rawRedirect : "/workspaces";
 
   const [oauthLoading, setOauthLoading] = useState<string | null>(null);
+  const [isRedirecting, setIsRedirecting] = useState(false);
 
   const loginForm = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
@@ -84,9 +85,9 @@ export function AuthForm({ mode, oauthProviders }: AuthFormProps) {
       return;
     }
 
-    toast.success("Signed in successfully");
-    router.push(redirectTo);
-    router.refresh();
+    setIsRedirecting(true);
+    toast.success("Signed in! Opening your workspace...");
+    router.replace(redirectTo);
   }
 
   async function handleRegister(values: RegisterValues) {
@@ -102,9 +103,9 @@ export function AuthForm({ mode, oauthProviders }: AuthFormProps) {
       return;
     }
 
-    toast.success("Account created! Welcome to LinearBoard.");
-    router.push(redirectTo);
-    router.refresh();
+    setIsRedirecting(true);
+    toast.success("Account created! Setting up your workspace...");
+    router.replace(redirectTo);
   }
 
   async function handleOAuth(provider: "google" | "github") {
@@ -128,6 +129,7 @@ export function AuthForm({ mode, oauthProviders }: AuthFormProps) {
     mode === "login"
       ? loginForm.formState.isSubmitting
       : registerForm.formState.isSubmitting;
+  const isBusy = isSubmitting || isRedirecting || Boolean(oauthLoading);
 
   const altHref =
     mode === "login"
@@ -156,7 +158,7 @@ export function AuthForm({ mode, oauthProviders }: AuthFormProps) {
                   type="button"
                   variant="outline"
                   className="w-full"
-                  disabled={Boolean(oauthLoading) || isSubmitting}
+                  disabled={isBusy}
                   onClick={() => handleOAuth("google")}
                 >
                   {oauthLoading === "google" ? (
@@ -170,7 +172,7 @@ export function AuthForm({ mode, oauthProviders }: AuthFormProps) {
                   type="button"
                   variant="outline"
                   className="w-full"
-                  disabled={Boolean(oauthLoading) || isSubmitting}
+                  disabled={isBusy}
                   onClick={() => handleOAuth("github")}
                 >
                   {oauthLoading === "github" ? (
@@ -228,12 +230,16 @@ export function AuthForm({ mode, oauthProviders }: AuthFormProps) {
             <Button
               type="submit"
               className="w-full"
-              disabled={isSubmitting || Boolean(oauthLoading)}
+              disabled={isBusy}
             >
-              {isSubmitting ? (
+              {isSubmitting || isRedirecting ? (
                 <Loader2 className="mr-2 size-4 animate-spin" />
               ) : null}
-              Sign In
+              {isRedirecting
+                ? "Opening your workspace..."
+                : isSubmitting
+                  ? "Signing in..."
+                  : "Sign In"}
             </Button>
           </form>
         ) : (
@@ -288,12 +294,16 @@ export function AuthForm({ mode, oauthProviders }: AuthFormProps) {
             <Button
               type="submit"
               className="w-full"
-              disabled={isSubmitting || Boolean(oauthLoading)}
+              disabled={isBusy}
             >
-              {isSubmitting ? (
+              {isSubmitting || isRedirecting ? (
                 <Loader2 className="mr-2 size-4 animate-spin" />
               ) : null}
-              Create Account
+              {isRedirecting
+                ? "Setting up your workspace..."
+                : isSubmitting
+                  ? "Creating account..."
+                  : "Create Account"}
             </Button>
           </form>
         )}
