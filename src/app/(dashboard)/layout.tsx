@@ -27,6 +27,15 @@ export default async function DashboardLayout({
                 boards: true,
               },
             },
+            boards: {
+              select: {
+                updatedAt: true,
+              },
+              orderBy: {
+                updatedAt: "desc",
+              },
+              take: 1,
+            },
           },
         },
       },
@@ -63,15 +72,25 @@ export default async function DashboardLayout({
     }),
   ]);
 
-  const initialWorkspaces = memberships.map((m) => ({
-    id: m.workspace.id,
-    name: m.workspace.name,
-    role: m.role,
-    joinedAt: m.joinedAt.toISOString(),
-    createdAt: m.workspace.createdAt.toISOString(),
-    memberCount: m.workspace._count.members,
-    boardCount: m.workspace._count.boards,
-  }));
+  const initialWorkspaces = memberships.map((m) => {
+    const latestBoardUpdatedAt = m.workspace.boards[0]?.updatedAt;
+    const updatedAt =
+      latestBoardUpdatedAt &&
+      latestBoardUpdatedAt.getTime() > m.workspace.updatedAt.getTime()
+        ? latestBoardUpdatedAt
+        : m.workspace.updatedAt;
+
+    return {
+      id: m.workspace.id,
+      name: m.workspace.name,
+      role: m.role,
+      joinedAt: m.joinedAt.toISOString(),
+      createdAt: m.workspace.createdAt.toISOString(),
+      updatedAt: updatedAt.toISOString(),
+      memberCount: m.workspace._count.members,
+      boardCount: m.workspace._count.boards,
+    };
+  });
 
   const initialPendingInvitations = pendingInvitations.map((inv) => ({
     id: inv.id,

@@ -19,6 +19,7 @@ export interface WorkspaceSummary {
   role: WorkspaceRole;
   joinedAt: string;
   createdAt: string;
+  updatedAt: string;
   memberCount: number;
   boardCount: number;
 }
@@ -70,6 +71,60 @@ export interface BoardSummary {
   updatedAt: string;
   columnCount: number;
   taskCount: number;
+  completedTaskCount: number;
+}
+
+export interface WorkspaceStats {
+  boardCount: number;
+  totalTasks: number;
+  completedTasks: number;
+  myAssignedTasks: number;
+  overdueTasks: number;
+  memberCount: number;
+}
+
+export interface WorkspaceMyTaskItem {
+  id: string;
+  title: string;
+  priority: TaskPriority;
+  dueDate: string | null;
+  updatedAt: string;
+  board: {
+    id: string;
+    title: string;
+  };
+  column: {
+    id: string;
+    title: string;
+    color: string | null;
+  };
+  subtaskSummary: SubtaskSummary;
+  labels: BoardLabelItem[];
+}
+
+export interface WorkspaceActivityItem {
+  id: string;
+  boardId: string;
+  taskId: string | null;
+  actorId: string;
+  action: ActivityAction;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+  actor: UserSummary;
+  board: {
+    id: string;
+    title: string;
+  };
+  task: {
+    id: string;
+    title: string;
+  } | null;
+}
+
+export interface WorkspaceOverviewPayload {
+  stats: WorkspaceStats;
+  myTasks: WorkspaceMyTaskItem[];
+  recentActivities: WorkspaceActivityItem[];
 }
 
 export interface BoardLabelItem {

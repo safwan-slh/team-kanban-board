@@ -20,6 +20,15 @@ export async function GET() {
                   boards: true,
                 },
               },
+              boards: {
+                select: {
+                  updatedAt: true,
+                },
+                orderBy: {
+                  updatedAt: "desc",
+                },
+                take: 1,
+              },
             },
           },
         },
@@ -57,15 +66,25 @@ export async function GET() {
     ]);
 
     return NextResponse.json({
-      workspaces: memberships.map((m) => ({
-        id: m.workspace.id,
-        name: m.workspace.name,
-        role: m.role,
-        joinedAt: m.joinedAt,
-        createdAt: m.workspace.createdAt,
-        memberCount: m.workspace._count.members,
-        boardCount: m.workspace._count.boards,
-      })),
+      workspaces: memberships.map((m) => {
+        const latestBoardUpdatedAt = m.workspace.boards[0]?.updatedAt;
+        const updatedAt =
+          latestBoardUpdatedAt &&
+          latestBoardUpdatedAt.getTime() > m.workspace.updatedAt.getTime()
+            ? latestBoardUpdatedAt
+            : m.workspace.updatedAt;
+
+        return {
+          id: m.workspace.id,
+          name: m.workspace.name,
+          role: m.role,
+          joinedAt: m.joinedAt,
+          createdAt: m.workspace.createdAt,
+          updatedAt,
+          memberCount: m.workspace._count.members,
+          boardCount: m.workspace._count.boards,
+        };
+      }),
       pendingInvitations: pendingInvitations.map((inv) => ({
         id: inv.id,
         token: inv.token,
@@ -115,6 +134,7 @@ export async function POST(request: Request) {
           name: workspace.name,
           role: "OWNER" as const,
           createdAt: workspace.createdAt,
+          updatedAt: workspace.updatedAt,
           memberCount: workspace._count.members,
           boardCount: workspace._count.boards,
         },

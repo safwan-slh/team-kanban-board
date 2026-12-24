@@ -23,7 +23,6 @@ import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { AvatarGroup, AvatarGroupCount } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -49,6 +48,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { UserAvatar } from "@/components/user-avatar";
+import { CreateBoardDialog } from "@/components/workspaces/create-board-dialog";
 import { JoinWorkspaceDialog } from "@/components/workspaces/join-workspace-dialog";
 import { signOut } from "@/lib/auth-client";
 import { canManageBoards } from "@/lib/rbac";
@@ -56,7 +56,6 @@ import { cn } from "@/lib/utils";
 import type {
   BoardSummary,
   PendingUserInvitation,
-  WorkspaceMemberItem,
   WorkspaceSummary,
 } from "@/types/kanban";
 
@@ -91,8 +90,6 @@ export function DashboardShell({
     "link"
   );
   const [createBoardOpen, setCreateBoardOpen] = useState(false);
-  const [boardTitle, setBoardTitle] = useState("");
-  const [boardDescription, setBoardDescription] = useState("");
 
   const workspacesQuery = useQuery<{
     workspaces: WorkspaceSummary[];
@@ -131,18 +128,6 @@ export function DashboardShell({
     enabled: Boolean(activeWorkspaceId),
   });
 
-  const membersQuery = useQuery<{
-    members: WorkspaceMemberItem[];
-  }>({
-    queryKey: ["workspace-members", activeWorkspaceId],
-    queryFn: async () => {
-      const res = await fetch(`/api/workspaces/${activeWorkspaceId}/members`);
-      if (!res.ok) throw new Error("Failed to load members");
-      return res.json();
-    },
-    enabled: Boolean(activeWorkspaceId),
-  });
-
   const createWorkspaceMutation = useMutation({
     mutationFn: async (name: string) => {
       const res = await fetch("/api/workspaces", {
@@ -164,31 +149,6 @@ export function DashboardShell({
     onError: (err: Error) => toast.error(err.message),
   });
 
-  const createBoardMutation = useMutation({
-    mutationFn: async (input: { title: string; description: string }) => {
-      const res = await fetch(`/api/workspaces/${activeWorkspaceId}/boards`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to create board");
-      return data.board as { id: string; title: string };
-    },
-    onSuccess: (board) => {
-      queryClient.invalidateQueries({
-        queryKey: ["workspace-boards", activeWorkspaceId],
-      });
-      queryClient.invalidateQueries({ queryKey: ["workspaces"] });
-      setCreateBoardOpen(false);
-      setBoardTitle("");
-      setBoardDescription("");
-      toast.success(`Board "${board.title}" created`);
-      router.push(`/workspaces/${activeWorkspaceId}/boards/${board.id}`);
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
   async function handleSignOut() {
     await signOut();
     router.push("/login");
@@ -196,9 +156,6 @@ export function DashboardShell({
   }
 
   const boards = boardsQuery.data?.boards ?? [];
-  const workspaceMembers = membersQuery.data?.members ?? [];
-  const visibleMembers = workspaceMembers.slice(0, 4);
-  const overflowMemberCount = Math.max(0, workspaceMembers.length - 4);
   const activeRole =
     boardsQuery.data?.currentUserRole ?? activeWorkspace?.role;
   const activeBoard = params?.boardId
@@ -589,38 +546,6 @@ export function DashboardShell({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            {activeWorkspaceId && visibleMembers.length > 0 && (
-              <Link
-                href={`/workspaces/${activeWorkspaceId}/members`}
-                className="flex shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-2 transition-colors hover:bg-muted/70"
-                title={`Workspace members (${workspaceMembers.length})`}
-              >
-                <AvatarGroup>
-                  {visibleMembers.map((member) => (
-                    <span
-                      key={member.id}
-                      title={`${member.user.name} (${member.role})`}
-                    >
-                      <UserAvatar
-                        name={member.user.name}
-                        image={member.user.image}
-                        size="sm"
-                        className="ring-2 ring-background"
-                      />
-                    </span>
-                  ))}
-                  {overflowMemberCount > 0 && (
-                    <AvatarGroupCount className="size-6 text-[10px] font-medium">
-                      +{overflowMemberCount}
-                    </AvatarGroupCount>
-                  )}
-                </AvatarGroup>
-                <span className="hidden text-xs text-muted-foreground sm:inline">
-                  {workspaceMembers.length}
-                </span>
-              </Link>
-            )}
-
             <NotificationBell />
           </div>
         </header>
@@ -684,66 +609,13 @@ export function DashboardShell({
       </Dialog>
 
       {/* Create Board Dialog */}
-      <Dialog open={createBoardOpen} onOpenChange={setCreateBoardOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Create Board</DialogTitle>
-            <DialogDescription>
-              Default columns (To Do, In Progress, Review, Done) will be created
-              automatically.
-            </DialogDescription>
-          </DialogHeader>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (boardTitle.trim().length < 2) {
-                toast.error("Board title must be at least 2 characters");
-                return;
-              }
-              createBoardMutation.mutate({
-                title: boardTitle.trim(),
-                description: boardDescription.trim(),
-              });
-            }}
-            className="space-y-4"
-          >
-            <div className="space-y-1.5">
-              <Label htmlFor="sidebar-board-title">Board Title</Label>
-              <Input
-                id="sidebar-board-title"
-                placeholder="e.g. Q1 Sprint"
-                value={boardTitle}
-                onChange={(e) => setBoardTitle(e.target.value)}
-                autoFocus
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="sidebar-board-desc">Description (optional)</Label>
-              <Input
-                id="sidebar-board-desc"
-                placeholder="What is this board tracking?"
-                value={boardDescription}
-                onChange={(e) => setBoardDescription(e.target.value)}
-              />
-            </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setCreateBoardOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={createBoardMutation.isPending}>
-                {createBoardMutation.isPending ? (
-                  <Loader2 className="mr-2 size-4 animate-spin" />
-                ) : null}
-                Create Board
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {activeWorkspaceId && (
+        <CreateBoardDialog
+          workspaceId={activeWorkspaceId}
+          open={createBoardOpen}
+          onOpenChange={setCreateBoardOpen}
+        />
+      )}
       <JoinWorkspaceDialog
         open={joinWsOpen}
         onOpenChange={setJoinWsOpen}
