@@ -12,6 +12,8 @@ import {
   Loader2,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Settings,
   User as UserIcon,
@@ -19,7 +21,13 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -47,6 +55,12 @@ import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { UserAvatar } from "@/components/user-avatar";
 import { CreateBoardDialog } from "@/components/workspaces/create-board-dialog";
 import { JoinWorkspaceDialog } from "@/components/workspaces/join-workspace-dialog";
@@ -71,6 +85,61 @@ interface DashboardShellProps {
   children: ReactNode;
 }
 
+const SIDEBAR_STORAGE_KEY = "linearboard.sidebar.collapsed";
+const SIDEBAR_CHANGE_EVENT = "linearboard:sidebar-collapsed-change";
+
+function subscribeSidebarCollapsed(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener(SIDEBAR_CHANGE_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(SIDEBAR_CHANGE_EVENT, callback);
+  };
+}
+
+function getSidebarCollapsedSnapshot(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function getSidebarCollapsedServerSnapshot(): boolean {
+  return false;
+}
+
+function setSidebarCollapsedPreference(next: boolean) {
+  try {
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+  } catch {
+    // Ignore storage errors (private browsing / quota)
+  }
+  window.dispatchEvent(new Event(SIDEBAR_CHANGE_EVENT));
+}
+
+function SidebarTooltip({
+  label,
+  enabled,
+  children,
+}: {
+  label: string;
+  enabled: boolean;
+  children: ReactNode;
+}) {
+  if (!enabled) return <>{children}</>;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="flex w-full justify-center" />}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent side="right" sideOffset={8}>
+        {label}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 export function DashboardShell({
   user,
   initialWorkspaces,
@@ -90,6 +159,42 @@ export function DashboardShell({
     "link"
   );
   const [createBoardOpen, setCreateBoardOpen] = useState(false);
+
+  const sidebarCollapsed = useSyncExternalStore(
+    subscribeSidebarCollapsed,
+    getSidebarCollapsedSnapshot,
+    getSidebarCollapsedServerSnapshot
+  );
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsedPreference(!getSidebarCollapsedSnapshot());
+  }, []);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "b"
+      ) {
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        e.preventDefault();
+        toggleSidebar();
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [toggleSidebar]);
 
   const workspacesQuery = useQuery<{
     workspaces: WorkspaceSummary[];
@@ -196,324 +301,456 @@ export function DashboardShell({
     return [{ label: "Workspaces" }];
   })();
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-      {/* Brand + Workspace Switcher */}
-      <div className="p-3">
-        <Link
-          href="/workspaces"
-          onClick={() => setMobileOpen(false)}
-          className="mb-3 flex items-center gap-2 px-2 text-sm font-semibold tracking-tight"
-        >
-          <span className="flex size-6 items-center justify-center rounded-md bg-foreground text-background">
-            <Columns3 className="size-3.5" />
-          </span>
-          <span>LinearBoard</span>
-        </Link>
-
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="outline"
-                className="w-full justify-between bg-background/80 px-2.5 font-normal"
-              />
-            }
-          >
-            <span className="flex min-w-0 items-center gap-2 truncate">
-              <span className="flex size-5 shrink-0 items-center justify-center rounded bg-muted text-[11px] font-semibold">
-                {activeWorkspace
-                  ? activeWorkspace.name.slice(0, 1).toUpperCase()
-                  : "W"}
-              </span>
-              <span className="truncate font-medium">
-                {activeWorkspace ? activeWorkspace.name : "All Workspaces"}
-              </span>
-            </span>
-            <ChevronsUpDown className="ml-1 size-3.5 shrink-0 text-muted-foreground" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent className="w-60" align="start">
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
-              {workspaces.map((ws) => (
-                <DropdownMenuItem
-                  key={ws.id}
-                  onClick={() => {
-                    setMobileOpen(false);
-                    router.push(`/workspaces/${ws.id}`);
-                  }}
-                >
-                  <span className="flex flex-1 items-center justify-between gap-2 truncate">
-                    <span className="truncate">{ws.name}</span>
-                    <span className="flex items-center gap-1.5">
-                      <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
-                        {ws.role}
-                      </Badge>
-                      {ws.id === activeWorkspaceId && (
-                        <Check className="size-3.5 text-foreground" />
-                      )}
-                    </span>
-                  </span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={() => {
-                setMobileOpen(false);
-                router.push("/workspaces");
-              }}
-            >
-              <LayoutGrid className="mr-2 size-3.5" />
-              All Workspaces
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => {
-                setMobileOpen(false);
-                setJoinDefaultTab("link");
-                setJoinWsOpen(true);
-              }}
-            >
-              <Link2 className="mr-2 size-3.5" />
-              Join Workspace
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => {
-                setMobileOpen(false);
-                setCreateWsOpen(true);
-              }}
-            >
-              <Plus className="mr-2 size-3.5" />
-              Create Workspace
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-
-      <Separator />
-
-      {/* Navigation */}
-      <ScrollArea className="flex-1 px-3 py-3">
-        {activeWorkspaceId ? (
-          <div className="space-y-5">
-            <div className="space-y-1">
-              <p className="px-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                Workspace
-              </p>
-              <Link
-                href={`/workspaces/${activeWorkspaceId}`}
-                onClick={() => setMobileOpen(false)}
-                className={cn(
-                  "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors",
-                  pathname === `/workspaces/${activeWorkspaceId}`
-                    ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                    : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
-                )}
-              >
-                <LayoutGrid className="size-4" />
-                Overview
-              </Link>
-              <Link
-                href={`/workspaces/${activeWorkspaceId}/members`}
-                onClick={() => setMobileOpen(false)}
-                className={cn(
-                  "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors",
-                  pathname === `/workspaces/${activeWorkspaceId}/members`
-                    ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                    : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
-                )}
-              >
-                <Users className="size-4" />
-                Members
-              </Link>
-              <Link
-                href={`/workspaces/${activeWorkspaceId}/settings`}
-                onClick={() => setMobileOpen(false)}
-                className={cn(
-                  "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors",
-                  pathname === `/workspaces/${activeWorkspaceId}/settings`
-                    ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                    : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
-                )}
-              >
-                <Settings className="size-4" />
-                Settings
-              </Link>
-            </div>
-
-            <Separator />
-
-            <div className="space-y-1">
-              <div className="flex items-center justify-between px-2">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                  Boards
-                </p>
-                {activeRole && canManageBoards(activeRole) && (
-                  <button
-                    type="button"
-                    onClick={() => setCreateBoardOpen(true)}
-                    className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
-                    title="New Board"
-                  >
-                    <Plus className="size-3.5" />
-                  </button>
-                )}
-              </div>
-
-              {boards.length === 0 ? (
-                <p className="px-2 py-1.5 text-xs text-muted-foreground">
-                  No boards yet
-                </p>
-              ) : (
-                boards.map((board) => {
-                  const isActive = params?.boardId === board.id;
-                  return (
-                    <Link
-                      key={board.id}
-                      href={`/workspaces/${activeWorkspaceId}/boards/${board.id}`}
-                      onClick={() => setMobileOpen(false)}
-                      className={cn(
-                        "flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm transition-colors",
-                        isActive
-                          ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                          : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
-                      )}
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <FolderKanban className="size-4 shrink-0" />
-                        <span className="truncate">{board.title}</span>
-                      </span>
-                      <span className="text-[11px] text-muted-foreground">
-                        {board.taskCount}
-                      </span>
-                    </Link>
-                  );
-                })
-              )}
-            </div>
-
-            <Separator />
-
-          </div>
-        ) : (
-          <div className="space-y-1">
-            <div className="flex items-center justify-between px-2">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                MAIN MENU
-              </p>
-            </div>
+  function renderSidebarContent(isCollapsed: boolean) {
+    return (
+      <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
+        {/* Brand + Workspace Switcher */}
+        <div className={cn("p-3", isCollapsed && "flex flex-col items-center px-2")}>
+          <SidebarTooltip label="LinearBoard" enabled={isCollapsed}>
             <Link
               href="/workspaces"
               onClick={() => setMobileOpen(false)}
               className={cn(
-                "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors",
-                pathname === "/workspaces"
-                  ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                  : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                "mb-3 flex items-center gap-2 text-sm font-semibold tracking-tight",
+                isCollapsed ? "justify-center px-0" : "px-2"
               )}
             >
-              <LayoutGrid className="size-4" />
-              Workspaces
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-foreground text-background">
+                <Columns3 className="size-3.5" />
+              </span>
+              {!isCollapsed && <span>LinearBoard</span>}
             </Link>
-          </div>
-        )}
-      </ScrollArea>
+          </SidebarTooltip>
 
-      <Separator />
-
-      {/* Bottom User Menu */}
-      <div className="flex items-center justify-between gap-2 p-3">
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="ghost"
-                className="h-auto flex-1 justify-start gap-2.5 px-2 py-1.5 text-left"
-              />
-            }
-          >
-            <UserAvatar name={user.name} image={user.image} size="sm" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-medium">{user.name}</p>
-              <p className="truncate text-[11px] text-muted-foreground">
-                {user.email}
-              </p>
-            </div>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent className="w-52" align="start" side="top">
-            <DropdownMenuItem
-              onClick={() => {
-                setMobileOpen(false);
-                router.push("/profile");
-              }}
+          <DropdownMenu>
+            <SidebarTooltip
+              label={activeWorkspace ? activeWorkspace.name : "All Workspaces"}
+              enabled={isCollapsed}
             >
-              <UserIcon className="mr-2 size-3.5" />
-              Profile Settings
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => {
-                setMobileOpen(false);
-                router.push("/workspaces");
-              }}
-            >
-              <LayoutGrid className="mr-2 size-3.5" />
-              All Workspaces
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              onClick={handleSignOut}
-            >
-              <LogOut className="mr-2 size-3.5" />
-              Sign Out
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <ThemeToggle />
-      </div>
-    </div>
-  );
-
-  return (
-    <div className="flex h-screen overflow-hidden bg-sidebar">
-      {/* Desktop Inset Sidebar */}
-      <aside className="hidden w-64 shrink-0 lg:block">
-        {sidebarContent}
-      </aside>
-
-      {/* Main Content Inset Panel */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden lg:py-2.5 lg:pr-2.5">
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-xl lg:border lg:border-border/70 lg:shadow-sm">
-          {/* Top Navbar with Breadcrumbs */}
-          <header className="flex h-13 shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background/95 px-4 backdrop-blur-sm sm:px-6">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-              <SheetTrigger
+              <DropdownMenuTrigger
                 render={
                   <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="shrink-0 lg:hidden"
+                    variant="outline"
+                    size={isCollapsed ? "icon" : "default"}
+                    className={cn(
+                      "bg-background/80 font-normal",
+                      isCollapsed
+                        ? "size-9 justify-center px-0"
+                        : "w-full justify-between px-2.5"
+                    )}
+                    aria-label="Switch workspace"
                   />
                 }
               >
-                <Menu className="size-4" />
-                <span className="sr-only">Open navigation</span>
-              </SheetTrigger>
-              <SheetContent
-                side="left"
-                className="w-64 p-0"
-                showCloseButton={false}
-              >
-                {sidebarContent}
-              </SheetContent>
-            </Sheet>
-
-            <nav
-              aria-label="Breadcrumb"
-              className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto text-sm no-scrollbar"
+                <span className="flex min-w-0 items-center gap-2 truncate">
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded bg-muted text-[11px] font-semibold">
+                    {activeWorkspace
+                      ? activeWorkspace.name.slice(0, 1).toUpperCase()
+                      : "W"}
+                  </span>
+                  {!isCollapsed && (
+                    <span className="truncate font-medium">
+                      {activeWorkspace ? activeWorkspace.name : "All Workspaces"}
+                    </span>
+                  )}
+                </span>
+                {!isCollapsed && (
+                  <ChevronsUpDown className="ml-1 size-3.5 shrink-0 text-muted-foreground" />
+                )}
+              </DropdownMenuTrigger>
+            </SidebarTooltip>
+            <DropdownMenuContent
+              className="w-60"
+              align="start"
+              side={isCollapsed ? "right" : "bottom"}
             >
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
+                {workspaces.map((ws) => (
+                  <DropdownMenuItem
+                    key={ws.id}
+                    onClick={() => {
+                      setMobileOpen(false);
+                      router.push(`/workspaces/${ws.id}`);
+                    }}
+                  >
+                    <span className="flex flex-1 items-center justify-between gap-2 truncate">
+                      <span className="truncate">{ws.name}</span>
+                      <span className="flex items-center gap-1.5">
+                        <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                          {ws.role}
+                        </Badge>
+                        {ws.id === activeWorkspaceId && (
+                          <Check className="size-3.5 text-foreground" />
+                        )}
+                      </span>
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={() => {
+                  setMobileOpen(false);
+                  router.push("/workspaces");
+                }}
+              >
+                <LayoutGrid className="mr-2 size-3.5" />
+                All Workspaces
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  setMobileOpen(false);
+                  setJoinDefaultTab("link");
+                  setJoinWsOpen(true);
+                }}
+              >
+                <Link2 className="mr-2 size-3.5" />
+                Join Workspace
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  setMobileOpen(false);
+                  setCreateWsOpen(true);
+                }}
+              >
+                <Plus className="mr-2 size-3.5" />
+                Create Workspace
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+
+        <Separator />
+
+        {/* Navigation */}
+        <ScrollArea className={cn("flex-1 py-3", isCollapsed ? "px-2" : "px-3")}>
+          {activeWorkspaceId ? (
+            <div className={cn("space-y-5", isCollapsed && "space-y-3")}>
+              <div className="space-y-1">
+                {!isCollapsed && (
+                  <p className="px-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Workspace
+                  </p>
+                )}
+                <SidebarTooltip label="Overview" enabled={isCollapsed}>
+                  <Link
+                    href={`/workspaces/${activeWorkspaceId}`}
+                    onClick={() => setMobileOpen(false)}
+                    className={cn(
+                      "flex items-center rounded-md text-sm transition-colors",
+                      isCollapsed
+                        ? "size-9 justify-center"
+                        : "gap-2 px-2 py-1.5",
+                      pathname === `/workspaces/${activeWorkspaceId}`
+                        ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                        : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                    )}
+                  >
+                    <LayoutGrid className="size-4 shrink-0" />
+                    {!isCollapsed && <span>Overview</span>}
+                  </Link>
+                </SidebarTooltip>
+                <SidebarTooltip label="Members" enabled={isCollapsed}>
+                  <Link
+                    href={`/workspaces/${activeWorkspaceId}/members`}
+                    onClick={() => setMobileOpen(false)}
+                    className={cn(
+                      "flex items-center rounded-md text-sm transition-colors",
+                      isCollapsed
+                        ? "size-9 justify-center"
+                        : "gap-2 px-2 py-1.5",
+                      pathname === `/workspaces/${activeWorkspaceId}/members`
+                        ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                        : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                    )}
+                  >
+                    <Users className="size-4 shrink-0" />
+                    {!isCollapsed && <span>Members</span>}
+                  </Link>
+                </SidebarTooltip>
+                <SidebarTooltip label="Settings" enabled={isCollapsed}>
+                  <Link
+                    href={`/workspaces/${activeWorkspaceId}/settings`}
+                    onClick={() => setMobileOpen(false)}
+                    className={cn(
+                      "flex items-center rounded-md text-sm transition-colors",
+                      isCollapsed
+                        ? "size-9 justify-center"
+                        : "gap-2 px-2 py-1.5",
+                      pathname === `/workspaces/${activeWorkspaceId}/settings`
+                        ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                        : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                    )}
+                  >
+                    <Settings className="size-4 shrink-0" />
+                    {!isCollapsed && <span>Settings</span>}
+                  </Link>
+                </SidebarTooltip>
+              </div>
+
+              <Separator />
+
+              <div className="space-y-1">
+                {!isCollapsed ? (
+                  <div className="flex items-center justify-between px-2">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Boards
+                    </p>
+                    {activeRole && canManageBoards(activeRole) && (
+                      <button
+                        type="button"
+                        onClick={() => setCreateBoardOpen(true)}
+                        className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                        title="New Board"
+                      >
+                        <Plus className="size-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  activeRole &&
+                  canManageBoards(activeRole) && (
+                    <SidebarTooltip label="New Board" enabled={isCollapsed}>
+                      <button
+                        type="button"
+                        onClick={() => setCreateBoardOpen(true)}
+                        className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                        aria-label="New Board"
+                      >
+                        <Plus className="size-4" />
+                      </button>
+                    </SidebarTooltip>
+                  )
+                )}
+
+                {boards.length === 0 ? (
+                  !isCollapsed && (
+                    <p className="px-2 py-1.5 text-xs text-muted-foreground">
+                      No boards yet
+                    </p>
+                  )
+                ) : (
+                  boards.map((board) => {
+                    const isActive = params?.boardId === board.id;
+                    return (
+                      <SidebarTooltip
+                        key={board.id}
+                        label={`${board.title} (${board.taskCount})`}
+                        enabled={isCollapsed}
+                      >
+                        <Link
+                          href={`/workspaces/${activeWorkspaceId}/boards/${board.id}`}
+                          onClick={() => setMobileOpen(false)}
+                          className={cn(
+                            "flex items-center rounded-md text-sm transition-colors",
+                            isCollapsed
+                              ? "size-9 justify-center"
+                              : "justify-between gap-2 px-2 py-1.5",
+                            isActive
+                              ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                              : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                          )}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <FolderKanban className="size-4 shrink-0" />
+                            {!isCollapsed && (
+                              <span className="truncate">{board.title}</span>
+                            )}
+                          </span>
+                          {!isCollapsed && (
+                            <span className="text-[11px] tabular-nums text-muted-foreground">
+                              {board.taskCount}
+                            </span>
+                          )}
+                        </Link>
+                      </SidebarTooltip>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-1">
+              {!isCollapsed && (
+                <div className="flex items-center justify-between px-2">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    MAIN MENU
+                  </p>
+                </div>
+              )}
+              <SidebarTooltip label="Workspaces" enabled={isCollapsed}>
+                <Link
+                  href="/workspaces"
+                  onClick={() => setMobileOpen(false)}
+                  className={cn(
+                    "flex items-center rounded-md text-sm transition-colors",
+                    isCollapsed
+                      ? "size-9 justify-center"
+                      : "gap-2 px-2 py-1.5",
+                    pathname === "/workspaces"
+                      ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                      : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                  )}
+                >
+                  <LayoutGrid className="size-4 shrink-0" />
+                  {!isCollapsed && <span>Workspaces</span>}
+                </Link>
+              </SidebarTooltip>
+            </div>
+          )}
+        </ScrollArea>
+
+        <Separator />
+
+        {/* Bottom User Menu */}
+        <div
+          className={cn(
+            "flex items-center gap-2 p-3",
+            isCollapsed ? "flex-col px-2" : "justify-between"
+          )}
+        >
+          <DropdownMenu>
+            <SidebarTooltip label={user.name} enabled={isCollapsed}>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    className={cn(
+                      "h-auto text-left",
+                      isCollapsed
+                        ? "size-9 justify-center p-0"
+                        : "flex-1 justify-start gap-2.5 px-2 py-1.5"
+                    )}
+                    aria-label="User menu"
+                  />
+                }
+              >
+                <UserAvatar name={user.name} image={user.image} size="sm" />
+                {!isCollapsed && (
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-medium">{user.name}</p>
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      {user.email}
+                    </p>
+                  </div>
+                )}
+              </DropdownMenuTrigger>
+            </SidebarTooltip>
+            <DropdownMenuContent
+              className="w-52"
+              align={isCollapsed ? "end" : "start"}
+              side={isCollapsed ? "right" : "top"}
+            >
+              <DropdownMenuItem
+                onClick={() => {
+                  setMobileOpen(false);
+                  router.push("/profile");
+                }}
+              >
+                <UserIcon className="mr-2 size-3.5" />
+                Profile Settings
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  setMobileOpen(false);
+                  router.push("/workspaces");
+                }}
+              >
+                <LayoutGrid className="mr-2 size-3.5" />
+                All Workspaces
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onClick={handleSignOut}>
+                <LogOut className="mr-2 size-3.5" />
+                Sign Out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <ThemeToggle />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <TooltipProvider delay={150}>
+      <div className="flex h-screen overflow-hidden bg-sidebar">
+        {/* Desktop Inset Sidebar */}
+        <aside
+          className={cn(
+            "hidden shrink-0 transition-[width] duration-200 ease-out lg:block",
+            sidebarCollapsed ? "w-16" : "w-64"
+          )}
+        >
+          {renderSidebarContent(sidebarCollapsed)}
+        </aside>
+
+        {/* Main Content Inset Panel */}
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden lg:py-2.5 lg:pr-2.5">
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-xl lg:border lg:border-border/70 lg:shadow-sm">
+            {/* Top Navbar with Breadcrumbs */}
+            <header className="flex h-13 shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background/95 px-2 backdrop-blur-sm sm:px-3">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+                  <SheetTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="shrink-0 lg:hidden"
+                      />
+                    }
+                  >
+                    <Menu className="size-4" />
+                    <span className="sr-only">Open navigation</span>
+                  </SheetTrigger>
+                  <SheetContent
+                    side="left"
+                    className="w-64 p-0"
+                    showCloseButton={false}
+                  >
+                    {renderSidebarContent(false)}
+                  </SheetContent>
+                </Sheet>
+
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={toggleSidebar}
+                        className="hidden shrink-0 text-muted-foreground hover:text-foreground lg:inline-flex"
+                        aria-label={
+                          sidebarCollapsed
+                            ? "Expand sidebar"
+                            : "Collapse sidebar"
+                        }
+                      />
+                    }
+                  >
+                    {sidebarCollapsed ? (
+                      <PanelLeftOpen className="size-4" />
+                    ) : (
+                      <PanelLeftClose className="size-4" />
+                    )}
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" sideOffset={6}>
+                    {sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}{" "}
+                    <kbd className="ml-1 rounded bg-background/20 px-1 py-0.5 font-mono text-[10px]">
+                      ⌘B
+                    </kbd>
+                  </TooltipContent>
+                </Tooltip>
+
+                <div className="hidden h-4 w-px bg-border/80 lg:block" />
+
+                <nav
+                  aria-label="Breadcrumb"
+                  className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto text-sm no-scrollbar"
+                >
               <ol className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
                 {breadcrumbs.map((crumb, index) => {
                   const isLast = index === breadcrumbs.length - 1;
@@ -622,6 +859,7 @@ export function DashboardShell({
         pendingInvitations={pendingInvitations}
         defaultTab={joinDefaultTab}
       />
-    </div>
+      </div>
+    </TooltipProvider>
   );
 }
