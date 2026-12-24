@@ -2,6 +2,7 @@ import "server-only";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
+import { ensureStarterWorkspace } from "@/lib/onboarding";
 import { prisma } from "@/lib/prisma";
 
 const googleEnabled = Boolean(
@@ -72,6 +73,29 @@ export const auth = betterAuth({
           },
         }
       : {}),
+  },
+  databaseHooks: {
+    user: {
+      create: {
+        after: async (user) => {
+          try {
+            const pendingInviteCount = await prisma.workspaceInvitation.count({
+              where: {
+                email: user.email.toLowerCase(),
+                status: "PENDING",
+                expiresAt: { gt: new Date() },
+              },
+            });
+            if (pendingInviteCount === 0) {
+              await ensureStarterWorkspace(user.id, user.name || "My");
+            }
+          } catch (error) {
+            // Non-blocking: /workspaces page still has ensureStarterWorkspace fallback
+            console.error("Failed to pre-create starter workspace:", error);
+          }
+        },
+      },
+    },
   },
   plugins: [nextCookies()],
 });

@@ -42,90 +42,122 @@ export async function ensureStarterWorkspace(
             role: "OWNER",
           },
         },
-      },
-    });
-
-    const board = await tx.board.create({
-      data: {
-        workspaceId: workspace.id,
-        title: "Getting Started",
-        description:
-          "Your starter Kanban board. Drag cards across columns, assign teammates, and collaborate in real time.",
-      },
-    });
-
-    const [todoCol, progressCol, reviewCol, doneCol] = await Promise.all([
-      tx.column.create({
-        data: { boardId: board.id, title: "To Do", position: 0 },
-      }),
-      tx.column.create({
-        data: { boardId: board.id, title: "In Progress", position: 1 },
-      }),
-      tx.column.create({
-        data: { boardId: board.id, title: "Review", position: 2 },
-      }),
-      tx.column.create({
-        data: { boardId: board.id, title: "Done", position: 3 },
-      }),
-    ]);
-
-    const t1 = await tx.task.create({
-      data: {
-        columnId: todoCol.id,
-        title: "Invite your teammates to this workspace",
-        description:
-          "Open the Members page to generate an invite link or invite collaborators by email.",
-        priority: "HIGH",
-        position: 1024,
-        assigneeId: userId,
-        creatorId: userId,
-      },
-    });
-
-    await tx.task.create({
-      data: {
-        columnId: progressCol.id,
-        title: "Try dragging this card to another column",
-        description:
-          "Cards use optimistic updates with fractional indexing and smart polling sync.",
-        priority: "MEDIUM",
-        position: 1024,
-        assigneeId: userId,
-        creatorId: userId,
-      },
-    });
-
-    await tx.task.create({
-      data: {
-        columnId: doneCol.id,
-        title: "Create your Team Kanban account",
-        description: "Welcome aboard! Click any card to edit details or add comments.",
-        priority: "LOW",
-        position: 1024,
-        creatorId: userId,
-      },
-    });
-
-    await tx.activityLog.createMany({
-      data: [
-        {
-          boardId: board.id,
-          actorId: userId,
-          action: "BOARD_CREATED",
-          metadata: { boardTitle: board.title },
+        boards: {
+          create: {
+            title: "Getting Started",
+            description:
+              "Your starter Kanban board. Drag cards across columns, assign teammates, and collaborate in real time.",
+            columns: {
+              create: [
+                {
+                  title: "To Do",
+                  position: 0,
+                  tasks: {
+                    create: {
+                      title: "Invite your teammates to this workspace",
+                      description:
+                        "Open the Members page to generate an invite link or invite collaborators by email.",
+                      priority: "HIGH",
+                      position: 1024,
+                      assigneeId: userId,
+                      creatorId: userId,
+                    },
+                  },
+                },
+                {
+                  title: "In Progress",
+                  position: 1,
+                  tasks: {
+                    create: {
+                      title: "Try dragging this card to another column",
+                      description:
+                        "Cards use optimistic updates with fractional indexing and smart polling sync.",
+                      priority: "MEDIUM",
+                      position: 1024,
+                      assigneeId: userId,
+                      creatorId: userId,
+                    },
+                  },
+                },
+                {
+                  title: "Review",
+                  position: 2,
+                },
+                {
+                  title: "Done",
+                  position: 3,
+                  tasks: {
+                    create: {
+                      title: "Create your Team Kanban account",
+                      description:
+                        "Welcome aboard! Click any card to edit details or add comments.",
+                      priority: "LOW",
+                      position: 1024,
+                      creatorId: userId,
+                    },
+                  },
+                },
+              ],
+            },
+          },
         },
-        {
-          boardId: board.id,
-          taskId: t1.id,
-          actorId: userId,
-          action: "TASK_CREATED",
-          metadata: { taskTitle: t1.title, columnTitle: todoCol.title },
+      },
+      select: {
+        id: true,
+        boards: {
+          take: 1,
+          select: {
+            id: true,
+            title: true,
+            columns: {
+              where: { position: 0 },
+              take: 1,
+              select: {
+                title: true,
+                tasks: {
+                  take: 1,
+                  select: {
+                    id: true,
+                    title: true,
+                  },
+                },
+              },
+            },
+          },
         },
-      ],
+      },
     });
 
-    // Keep unused reference clean
-    void reviewCol;
+    const board = workspace.boards[0];
+    const todoCol = board?.columns[0];
+    const firstTask = todoCol?.tasks[0];
+
+    if (board) {
+      await tx.activityLog.createMany({
+        data: [
+          {
+            boardId: board.id,
+            actorId: userId,
+            action: "BOARD_CREATED",
+            metadata: { boardTitle: board.title },
+          },
+          ...(firstTask && todoCol
+            ? [
+                {
+                  boardId: board.id,
+                  taskId: firstTask.id,
+                  actorId: userId,
+                  action: "TASK_CREATED" as const,
+                  metadata: {
+                    taskTitle: firstTask.title,
+                    columnTitle: todoCol.title,
+                  },
+                },
+              ]
+            : []),
+        ],
+      });
+    }
 
     return workspace.id;
   });
