@@ -26,6 +26,7 @@ import {
   BarChart3,
   CalendarDays,
   Check,
+  Columns3,
   FilterX,
   Kanban,
   Keyboard,
@@ -98,6 +99,11 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import type { TaskPriority } from "@/generated/prisma/enums";
 import {
   BOARD_COLOR_LIST,
@@ -1043,50 +1049,86 @@ export function KanbanBoardClient({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label={
+                      data.labels.length > 0
+                        ? `Labels (${data.labels.length})`
+                        : "Labels"
+                    }
+                    onClick={() => setLabelsDialogOpen(true)}
+                  />
+                }
+              >
+                <Tag className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {data.labels.length > 0
+                  ? `Labels (${data.labels.length})`
+                  : "Labels"}
+              </TooltipContent>
+            </Tooltip>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setLabelsDialogOpen(true)}
-            >
-              <Tag className="mr-1.5 size-3.5" />
-              Labels
-              {data.labels.length > 0 && (
-                <span className="ml-1.5 rounded bg-muted px-1 text-[10px] text-muted-foreground">
-                  {data.labels.length}
-                </span>
-              )}
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Board Insights"
+                    onClick={() => setInsightsOpen(true)}
+                  />
+                }
+              >
+                <BarChart3 className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Insights</TooltipContent>
+            </Tooltip>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setInsightsOpen(true)}
-            >
-              <BarChart3 className="mr-1.5 size-3.5" />
-              Insights
-            </Button>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setActivityOpen(true)}
-            >
-              <Activity className="mr-1.5 size-3.5" />
-              Activity
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Board Activity"
+                    onClick={() => setActivityOpen(true)}
+                  />
+                }
+              >
+                <Activity className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Activity</TooltipContent>
+            </Tooltip>
 
             {canCols && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setAddColOpen(true)}
-              >
-                <Plus className="mr-1.5 size-3.5" />
-                Add Column
-              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label="Add Column"
+                      onClick={() => setAddColOpen(true)}
+                    />
+                  }
+                >
+                  <Columns3 className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Add Column</TooltipContent>
+              </Tooltip>
             )}
+
+            <div className="mx-0.5 h-5 w-px bg-border" aria-hidden="true" />
 
             <Button
               size="sm"
