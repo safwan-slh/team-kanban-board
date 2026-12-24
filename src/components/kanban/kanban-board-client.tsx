@@ -27,6 +27,7 @@ import {
   FilterX,
   Kanban,
   Keyboard,
+  Layers,
   List,
   Loader2,
   MoreHorizontal,
@@ -46,6 +47,7 @@ import { toast } from "sonner";
 import { BoardActivitySheet } from "@/components/kanban/board-activity-sheet";
 import { BoardListView } from "@/components/kanban/board-list-view";
 import { ColumnSettingsDialog } from "@/components/kanban/column-settings-dialog";
+import { CommandPaletteDialog } from "@/components/kanban/command-palette-dialog";
 import { CreateTaskDialog } from "@/components/kanban/create-task-dialog";
 import { KanbanColumn } from "@/components/kanban/kanban-column";
 import { ManageLabelsDialog } from "@/components/kanban/manage-labels-dialog";
@@ -108,6 +110,7 @@ import {
   flattenAndSortTasks,
   sortTasks,
   type BoardViewMode,
+  type ListGroupByOption,
   type TaskSortOption,
 } from "@/lib/task-sort";
 import { cn } from "@/lib/utils";
@@ -144,6 +147,7 @@ export function KanbanBoardClient({
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [viewMode, setViewMode] = useState<BoardViewMode>("board");
   const [sortBy, setSortBy] = useState<TaskSortOption>("manual");
+  const [listGroupBy, setListGroupBy] = useState<ListGroupByOption>("none");
 
   // Drawers & Dialogs
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -166,6 +170,7 @@ export function KanbanBoardClient({
   const [editBoardDesc, setEditBoardDesc] = useState("");
   const [deleteBoardOpen, setDeleteBoardOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -576,7 +581,8 @@ export function KanbanBoardClient({
       deletingTask ||
       editBoardOpen ||
       deleteBoardOpen ||
-      shortcutsOpen
+      shortcutsOpen ||
+      commandPaletteOpen
   );
 
   useEffect(() => {
@@ -609,6 +615,11 @@ export function KanbanBoardClient({
           }
           break;
         }
+        case "toggle-command-palette": {
+          event.preventDefault();
+          setCommandPaletteOpen((prev) => !prev);
+          break;
+        }
         case "toggle-shortcuts-help": {
           event.preventDefault();
           setShortcutsOpen((prev) => !prev);
@@ -633,7 +644,8 @@ export function KanbanBoardClient({
           );
           if (hasNestedPopup) return;
 
-          if (shortcutsOpen) setShortcutsOpen(false);
+          if (commandPaletteOpen) setCommandPaletteOpen(false);
+          else if (shortcutsOpen) setShortcutsOpen(false);
           else if (deletingTask) setDeletingTask(null);
           else if (deletingCol) setDeletingCol(null);
           else if (deleteBoardOpen) setDeleteBoardOpen(false);
@@ -655,6 +667,7 @@ export function KanbanBoardClient({
     data,
     hasOpenOverlay,
     openCreateTaskModal,
+    commandPaletteOpen,
     shortcutsOpen,
     deletingTask,
     deletingCol,
@@ -1316,8 +1329,63 @@ export function KanbanBoardClient({
             </SelectContent>
           </Select>
 
-          {/* View Switcher & Shortcuts Help */}
+          {viewMode === "list" && (
+            <Select
+              value={listGroupBy}
+              onValueChange={(v) => {
+                if (
+                  v === "none" ||
+                  v === "status" ||
+                  v === "priority" ||
+                  v === "assignee"
+                ) {
+                  setListGroupBy(v);
+                }
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="h-8 w-36 text-xs"
+                aria-label="Group tasks by"
+              >
+                <Layers className="mr-1 size-3 shrink-0 text-muted-foreground" />
+                <SelectValue>
+                  <span>
+                    {listGroupBy === "none"
+                      ? "Group: None"
+                      : listGroupBy === "status"
+                        ? "Group: Status"
+                        : listGroupBy === "priority"
+                          ? "Group: Priority"
+                          : "Group: Assignee"}
+                  </span>
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">None</SelectItem>
+                <SelectItem value="status">Status</SelectItem>
+                <SelectItem value="priority">Priority</SelectItem>
+                <SelectItem value="assignee">Assignee</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+
+          {/* View Switcher, Command Palette & Shortcuts Help */}
           <div className="ml-auto flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="hidden h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground sm:inline-flex"
+              title="Open command palette (⌘K / Ctrl+K)"
+              onClick={() => setCommandPaletteOpen(true)}
+            >
+              <Search className="size-3" />
+              <span>Command</span>
+              <kbd className="rounded border border-border bg-muted px-1 font-mono text-[10px]">
+                ⌘K
+              </kbd>
+            </Button>
             <div
               role="group"
               aria-label="Board view mode"
@@ -1455,6 +1523,7 @@ export function KanbanBoardClient({
             currentUserId={data.currentUserId}
             currentUserRole={data.currentUserRole}
             isFiltered={isFiltered}
+            groupBy={listGroupBy}
             quickActions={quickActions}
             onSelectTask={(taskId) => setSelectedTaskId(taskId)}
             onMoveTaskColumn={handleMoveTaskColumn}
@@ -1805,6 +1874,26 @@ export function KanbanBoardClient({
         </AlertDialogContent>
       </AlertDialog>
 
+      {/* Command Palette (⌘K / Ctrl+K) */}
+      <CommandPaletteDialog
+        open={commandPaletteOpen}
+        onOpenChange={setCommandPaletteOpen}
+        workspaceId={workspaceId}
+        currentBoardId={boardId}
+        columns={data.columns}
+        viewMode={viewMode}
+        isMyTasksActive={isMyTasksActive}
+        onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+        onNewTask={() => openCreateTaskModal(data.columns[0]?.id)}
+        onSetViewMode={(mode) => setViewMode(mode)}
+        onToggleMyTasks={() =>
+          setAssigneeFilter(isMyTasksActive ? "ALL" : data.currentUserId)
+        }
+        onOpenActivity={() => setActivityOpen(true)}
+        onOpenLabels={() => setLabelsDialogOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+      />
+
       {/* Keyboard Shortcuts Dialog */}
       <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
         <DialogContent className="sm:max-w-sm">
@@ -1816,6 +1905,7 @@ export function KanbanBoardClient({
           </DialogHeader>
           <div className="space-y-2 py-1 text-xs">
             {[
+              { keys: ["⌘K", "Ctrl+K"], label: "Open command palette" },
               { keys: ["C"], label: "Create new task" },
               { keys: ["/"], label: "Focus search input" },
               { keys: ["1"], label: "Switch to Board view" },

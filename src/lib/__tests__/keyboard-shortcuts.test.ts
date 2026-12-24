@@ -130,4 +130,19 @@ describe("keyboard-shortcuts", () => {
       })
     ).toEqual({ type: "escape" });
   });
+
+  it("resolves Cmd+K and Ctrl+K for command palette even inside inputs or overlays", () => {
+    expect(
+      resolveBoardShortcut(makeKeyEvent("k", { metaKey: true }), {
+        isEditable: true,
+        hasOpenOverlay: false,
+      })
+    ).toEqual({ type: "toggle-command-palette" });
+    expect(
+      resolveBoardShortcut(makeKeyEvent("K", { ctrlKey: true }), {
+        isEditable: false,
+        hasOpenOverlay: true,
+      })
+    ).toEqual({ type: "toggle-command-palette" });
+  });
 });

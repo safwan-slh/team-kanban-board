@@ -3,6 +3,7 @@ export type BoardShortcutAction =
   | { type: "focus-search" }
   | { type: "set-view"; view: "board" | "list" | "calendar" }
   | { type: "toggle-shortcuts-help" }
+  | { type: "toggle-command-palette" }
   | { type: "escape" };
 
 export interface KeyboardEventLike {
@@ -68,6 +69,14 @@ export function resolveBoardShortcut(
 ): BoardShortcutAction | null {
   if (event.isComposing) {
     return null;
+  }
+
+  if (
+    (event.metaKey || event.ctrlKey) &&
+    !event.altKey &&
+    event.key.toLowerCase() === "k"
+  ) {
+    return { type: "toggle-command-palette" };
   }
 
   if (event.key === "Escape") {
