@@ -25,6 +25,7 @@ function makeTask(
     assignee: null,
     creator: baseUser,
     labels: [],
+    subtaskSummary: { total: 0, completed: 0 },
     _count: { comments: 0 },
     ...overrides,
   };

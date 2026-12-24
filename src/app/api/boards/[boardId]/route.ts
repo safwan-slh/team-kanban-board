@@ -53,6 +53,11 @@ export async function GET(_request: Request, { params }: Params) {
                   },
                 },
               },
+              subtasks: {
+                select: {
+                  completed: true,
+                },
+              },
               _count: {
                 select: {
                   comments: true,
@@ -103,9 +108,13 @@ export async function GET(_request: Request, { params }: Params) {
       labels,
       columns: columns.map((col) => ({
         ...col,
-        tasks: col.tasks.map((task) => ({
+        tasks: col.tasks.map(({ subtasks, labels: taskLabels, ...task }) => ({
           ...task,
-          labels: task.labels.map((tl) => tl.label),
+          labels: taskLabels.map((tl) => tl.label),
+          subtaskSummary: {
+            total: subtasks.length,
+            completed: subtasks.filter((s) => s.completed).length,
+          },
         })),
       })),
     });

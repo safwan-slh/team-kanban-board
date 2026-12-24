@@ -8,7 +8,12 @@ import {
 } from "@/lib/validations/board";
 import { createCommentSchema } from "@/lib/validations/comment";
 import { changePasswordSchema, updateProfileSchema } from "@/lib/validations/profile";
-import { createTaskSchema, moveTaskSchema } from "@/lib/validations/task";
+import {
+  createSubtaskSchema,
+  createTaskSchema,
+  moveTaskSchema,
+  updateSubtaskSchema,
+} from "@/lib/validations/task";
 import {
   createInvitationSchema,
   createWorkspaceSchema,
@@ -118,6 +123,18 @@ describe("Zod Validation Schemas", () => {
         targetColumnId: "bad",
       }).success
     ).toBe(false);
+
+    expect(
+      createSubtaskSchema.safeParse({ title: "Write unit tests" }).success
+    ).toBe(true);
+    expect(createSubtaskSchema.safeParse({ title: "   " }).success).toBe(false);
+    expect(updateSubtaskSchema.safeParse({ completed: true }).success).toBe(
+      true
+    );
+    expect(
+      updateSubtaskSchema.safeParse({ title: "Updated item" }).success
+    ).toBe(true);
+    expect(updateSubtaskSchema.safeParse({}).success).toBe(false);
   });
 
   it("validates comments and profile updates", () => {

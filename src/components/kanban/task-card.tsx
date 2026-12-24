@@ -107,6 +107,58 @@ export function TaskCard({
               {task._count.comments}
             </span>
           ) : null}
+          {task.subtaskSummary.total > 0 ? (() => {
+            const { completed, total } = task.subtaskSummary;
+            const ratio = completed / total;
+            const allDone = completed === total;
+            const radius = 6;
+            const circumference = 2 * Math.PI * radius;
+            const dashOffset = circumference * (1 - ratio);
+            return (
+              <span
+                title={`Checklist: ${completed}/${total} completed`}
+                className={cn(
+                  "inline-flex items-center gap-1.5 text-[11px] font-medium",
+                  allDone
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-muted-foreground"
+                )}
+              >
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  aria-hidden="true"
+                  className="shrink-0 -rotate-90"
+                >
+                  <circle
+                    cx="8"
+                    cy="8"
+                    r={radius}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    className="opacity-20"
+                  />
+                  <circle
+                    cx="8"
+                    cy="8"
+                    r={radius}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeDasharray={circumference}
+                    strokeDashoffset={dashOffset}
+                    className="transition-[stroke-dashoffset] duration-300"
+                  />
+                </svg>
+                <span>
+                  {completed}/{total}
+                </span>
+              </span>
+            );
+          })() : null}
         </div>
 
         {task.assignee ? (

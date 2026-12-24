@@ -1,6 +1,12 @@
 "use client";
 
-import { AlignLeft, Calendar, MessageSquare, Plus } from "lucide-react";
+import {
+  AlignLeft,
+  Calendar,
+  CheckSquare,
+  MessageSquare,
+  Plus,
+} from "lucide-react";
 import { LabelBadge } from "@/components/kanban/label-badge";
 import { PriorityBadge } from "@/components/kanban/priority-badge";
 import { Button } from "@/components/ui/button";
@@ -101,6 +107,37 @@ export function BoardListView({
                               {task._count.comments}
                             </span>
                           ) : null}
+                          {task.subtaskSummary.total > 0 ? (() => {
+                            const { completed, total } = task.subtaskSummary;
+                            const pct = Math.round((completed / total) * 100);
+                            const allDone = completed === total;
+                            return (
+                              <span
+                                className={cn(
+                                  "inline-flex items-center gap-1.5",
+                                  allDone &&
+                                    "font-medium text-emerald-600 dark:text-emerald-400"
+                                )}
+                                title={`Checklist: ${completed}/${total} completed`}
+                              >
+                                <CheckSquare className="size-3.5" />
+                                <span>
+                                  {completed}/{total}
+                                </span>
+                                <span className="hidden h-1.5 w-10 overflow-hidden rounded-full bg-muted sm:inline-block">
+                                  <span
+                                    className={cn(
+                                      "block h-full rounded-full",
+                                      allDone
+                                        ? "bg-emerald-500"
+                                        : "bg-foreground/70"
+                                    )}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </span>
+                              </span>
+                            );
+                          })() : null}
                         </div>
                       </div>
                       {task.labels.length > 0 && (

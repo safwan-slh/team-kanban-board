@@ -162,6 +162,10 @@ export async function POST(request: Request, { params }: Params) {
       return {
         ...created,
         labels: created.labels.map((tl) => tl.label),
+        subtaskSummary: {
+          total: 0,
+          completed: 0,
+        },
       };
     });
 

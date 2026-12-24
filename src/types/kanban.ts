@@ -80,6 +80,21 @@ export interface BoardLabelItem {
   updatedAt?: string;
 }
 
+export interface SubtaskItem {
+  id: string;
+  taskId: string;
+  title: string;
+  completed: boolean;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SubtaskSummary {
+  total: number;
+  completed: number;
+}
+
 export interface TaskCardItem {
   id: string;
   columnId: string;
@@ -95,6 +110,7 @@ export interface TaskCardItem {
   assignee: UserSummary | null;
   creator: UserSummary;
   labels: BoardLabelItem[];
+  subtaskSummary: SubtaskSummary;
   _count: {
     comments: number;
   };
@@ -173,6 +189,7 @@ export interface TaskDetailPayload {
   assignee: UserSummary | null;
   creator: UserSummary;
   labels: BoardLabelItem[];
+  subtasks: SubtaskItem[];
   comments: CommentItem[];
   activities: ActivityLogItem[];
 }

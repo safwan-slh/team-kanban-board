@@ -55,6 +55,9 @@ export async function GET(_request: Request, { params }: Params) {
             },
           },
         },
+        subtasks: {
+          orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+        },
         comments: {
           orderBy: { createdAt: "asc" },
           include: {
