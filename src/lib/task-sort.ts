@@ -5,7 +5,7 @@ import type {
   UserSummary,
 } from "@/types/kanban";
 
-export type BoardViewMode = "board" | "list";
+export type BoardViewMode = "board" | "list" | "calendar";
 export type TaskSortOption = "manual" | "priority" | "dueDate";
 export type ListGroupByOption = "none" | "status" | "priority" | "assignee";
 

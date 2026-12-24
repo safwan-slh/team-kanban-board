@@ -23,6 +23,8 @@ import {
   Activity,
   AlertCircle,
   ArrowUpDown,
+  BarChart3,
+  CalendarDays,
   Check,
   FilterX,
   Kanban,
@@ -45,6 +47,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { BoardActivitySheet } from "@/components/kanban/board-activity-sheet";
+import { BoardCalendarView } from "@/components/kanban/board-calendar-view";
+import { BoardInsightsDialog } from "@/components/kanban/board-insights-dialog";
 import { BoardListView } from "@/components/kanban/board-list-view";
 import { ColumnSettingsDialog } from "@/components/kanban/column-settings-dialog";
 import { CommandPaletteDialog } from "@/components/kanban/command-palette-dialog";
@@ -156,7 +160,9 @@ export function KanbanBoardClient({
     null
   );
   const [createTaskInitialTitle, setCreateTaskInitialTitle] = useState("");
+  const [createTaskInitialDueDate, setCreateTaskInitialDueDate] = useState("");
   const [activityOpen, setActivityOpen] = useState(false);
+  const [insightsOpen, setInsightsOpen] = useState(false);
   const [labelsDialogOpen, setLabelsDialogOpen] = useState(false);
   const [addColOpen, setAddColOpen] = useState(false);
   const [newColTitle, setNewColTitle] = useState("");
@@ -562,9 +568,10 @@ export function KanbanBoardClient({
   );
 
   const openCreateTaskModal = useCallback(
-    (columnId?: string | null, initialTitle = "") => {
+    (columnId?: string | null, initialTitle = "", initialDueDate = "") => {
       setCreateTaskColumnId(columnId ?? data?.columns[0]?.id ?? null);
       setCreateTaskInitialTitle(initialTitle);
+      setCreateTaskInitialDueDate(initialDueDate);
       setCreateTaskOpen(true);
     },
     [data]
@@ -574,6 +581,7 @@ export function KanbanBoardClient({
     selectedTaskId ||
       createTaskOpen ||
       activityOpen ||
+      insightsOpen ||
       labelsDialogOpen ||
       addColOpen ||
       editingCol ||
@@ -608,11 +616,7 @@ export function KanbanBoardClient({
         }
         case "set-view": {
           event.preventDefault();
-          if (action.view === "board" || action.view === "list") {
-            setViewMode(action.view);
-          } else {
-            toast.info("Calendar view is coming in Phase 3");
-          }
+          setViewMode(action.view);
           break;
         }
         case "toggle-command-palette": {
@@ -654,6 +658,7 @@ export function KanbanBoardClient({
           else if (addColOpen) setAddColOpen(false);
           else if (labelsDialogOpen) setLabelsDialogOpen(false);
           else if (createTaskOpen) setCreateTaskOpen(false);
+          else if (insightsOpen) setInsightsOpen(false);
           else if (activityOpen) setActivityOpen(false);
           else if (selectedTaskId) setSelectedTaskId(null);
           break;
@@ -677,6 +682,7 @@ export function KanbanBoardClient({
     addColOpen,
     labelsDialogOpen,
     createTaskOpen,
+    insightsOpen,
     activityOpen,
     selectedTaskId,
   ]);
@@ -1056,6 +1062,15 @@ export function KanbanBoardClient({
             <Button
               variant="outline"
               size="sm"
+              onClick={() => setInsightsOpen(true)}
+            >
+              <BarChart3 className="mr-1.5 size-3.5" />
+              Insights
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => setActivityOpen(true)}
             >
               <Activity className="mr-1.5 size-3.5" />
@@ -1415,6 +1430,18 @@ export function KanbanBoardClient({
                 <List className="size-3.5" />
                 List
               </Button>
+              <Button
+                type="button"
+                variant={viewMode === "calendar" ? "secondary" : "ghost"}
+                size="xs"
+                title="Calendar view (3)"
+                className="h-6 gap-1 px-2 text-xs"
+                onClick={() => setViewMode("calendar")}
+                aria-pressed={viewMode === "calendar"}
+              >
+                <CalendarDays className="size-3.5" />
+                Calendar
+              </Button>
             </div>
 
             <Button
@@ -1514,8 +1541,20 @@ export function KanbanBoardClient({
         )}
       </div>
 
-      {/* Board or List Canvas */}
-      {viewMode === "list" ? (
+      {/* Board, List, or Calendar Canvas */}
+      {viewMode === "calendar" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+          <BoardCalendarView
+            items={listItems}
+            columns={data.columns}
+            isFiltered={isFiltered}
+            onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+            onCreateTaskForDate={(dateKey) =>
+              openCreateTaskModal(data.columns[0]?.id, "", dateKey)
+            }
+          />
+        </div>
+      ) : viewMode === "list" ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
           <BoardListView
             items={listItems}
@@ -1614,6 +1653,16 @@ export function KanbanBoardClient({
         labels={data.labels}
         defaultColumnId={createTaskColumnId}
         initialTitle={createTaskInitialTitle}
+        initialDueDate={createTaskInitialDueDate}
+      />
+
+      {/* Board Insights / Analytics Dialog */}
+      <BoardInsightsDialog
+        open={insightsOpen}
+        onOpenChange={setInsightsOpen}
+        boardTitle={data.board.title}
+        columns={data.columns}
+        members={data.members}
       />
 
       {/* Manage Labels Dialog */}
@@ -1890,6 +1939,7 @@ export function KanbanBoardClient({
           setAssigneeFilter(isMyTasksActive ? "ALL" : data.currentUserId)
         }
         onOpenActivity={() => setActivityOpen(true)}
+        onOpenInsights={() => setInsightsOpen(true)}
         onOpenLabels={() => setLabelsDialogOpen(true)}
         onOpenShortcuts={() => setShortcutsOpen(true)}
       />
@@ -1910,7 +1960,7 @@ export function KanbanBoardClient({
               { keys: ["/"], label: "Focus search input" },
               { keys: ["1"], label: "Switch to Board view" },
               { keys: ["2"], label: "Switch to List view" },
-              { keys: ["3"], label: "Calendar view (Phase 3)" },
+              { keys: ["3"], label: "Switch to Calendar view" },
               { keys: ["?"], label: "Toggle shortcuts help" },
               { keys: ["Esc"], label: "Close modal / blur search" },
             ].map((item) => (

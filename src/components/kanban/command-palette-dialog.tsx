@@ -6,6 +6,8 @@ import {
   ArrowDown,
   ArrowRight,
   ArrowUp,
+  BarChart3,
+  CalendarDays,
   Check,
   FolderKanban,
   Kanban,
@@ -56,6 +58,7 @@ interface CommandPaletteDialogProps {
   onSetViewMode: (mode: BoardViewMode) => void;
   onToggleMyTasks: () => void;
   onOpenActivity: () => void;
+  onOpenInsights: () => void;
   onOpenLabels: () => void;
   onOpenShortcuts: () => void;
 }
@@ -94,6 +97,7 @@ export function CommandPaletteDialog({
   onSetViewMode,
   onToggleMyTasks,
   onOpenActivity,
+  onOpenInsights,
   onOpenLabels,
   onOpenShortcuts,
 }: CommandPaletteDialogProps) {
@@ -245,6 +249,41 @@ export function CommandPaletteDialog({
         },
       },
       {
+        id: "action:view-calendar",
+        section: "Actions",
+        label: "Switch to Calendar View",
+        shortcut: "3",
+        keywords: ["calendar", "month", "schedule", "due date", "view"],
+        icon: <CalendarDays className="size-3.5 text-muted-foreground" />,
+        trailing:
+          viewMode === "calendar" ? (
+            <Check className="size-3.5 text-foreground" />
+          ) : undefined,
+        onSelect: () => {
+          onOpenChange(false);
+          onSetViewMode("calendar");
+        },
+      },
+      {
+        id: "action:insights",
+        section: "Actions",
+        label: "Open Board Insights",
+        keywords: [
+          "insights",
+          "analytics",
+          "summary",
+          "stats",
+          "workload",
+          "overdue",
+          "progress",
+        ],
+        icon: <BarChart3 className="size-3.5 text-muted-foreground" />,
+        onSelect: () => {
+          onOpenChange(false);
+          onOpenInsights();
+        },
+      },
+      {
         id: "action:labels",
         section: "Actions",
         label: "Manage Board Labels",
@@ -388,6 +427,7 @@ export function CommandPaletteDialog({
     onSetViewMode,
     onToggleMyTasks,
     onOpenActivity,
+    onOpenInsights,
     onOpenLabels,
     onOpenShortcuts,
   ]);
