@@ -18,9 +18,9 @@ import {
   Pencil,
   Plus,
   Search,
-  Settings,
   Trash2,
   UserCheck,
+  UserPlus,
   Users,
   X,
 } from "lucide-react";
@@ -38,6 +38,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { AvatarGroup, AvatarGroupCount } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -70,9 +71,11 @@ import {
   SelectTrigger,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { UserAvatar } from "@/components/user-avatar";
 import { CreateBoardDialog } from "@/components/workspaces/create-board-dialog";
+import { InviteMemberDialog } from "@/components/workspaces/invite-member-dialog";
 import type { TaskPriority, WorkspaceRole } from "@/generated/prisma/enums";
 import { getBoardColor } from "@/lib/board-colors";
 import {
@@ -81,7 +84,7 @@ import {
   formatRelativeTime,
   isOverdue,
 } from "@/lib/format";
-import { canEditWorkspace, canManageBoards } from "@/lib/rbac";
+import { canInviteMembers, canManageBoards } from "@/lib/rbac";
 import { cn } from "@/lib/utils";
 import {
   filterAndSortBoards,
@@ -90,7 +93,11 @@ import {
   getWorkspaceMonogram,
   type BoardSortOption,
 } from "@/lib/workspace-utils";
-import type { BoardSummary, WorkspaceOverviewPayload } from "@/types/kanban";
+import type {
+  BoardSummary,
+  WorkspaceMemberItem,
+  WorkspaceOverviewPayload,
+} from "@/types/kanban";
 
 const BOARD_SORT_LABELS: Record<BoardSortOption, string> = {
   updated: "Recently Updated",
@@ -126,6 +133,10 @@ export default function WorkspaceOverviewPage() {
   const workspaceId = params.workspaceId;
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<"boards" | "my-tasks" | "activity">(
+    "boards"
+  );
   const [boardSearch, setBoardSearch] = useState("");
   const [boardSort, setBoardSort] = useState<BoardSortOption>("updated");
 
@@ -165,6 +176,17 @@ export default function WorkspaceOverviewPage() {
       return res.json();
     },
     refetchInterval: 15000,
+  });
+
+  const membersQuery = useQuery<{
+    members: WorkspaceMemberItem[];
+  }>({
+    queryKey: ["workspace-members", workspaceId],
+    queryFn: async () => {
+      const res = await fetch(`/api/workspaces/${workspaceId}/members`);
+      if (!res.ok) throw new Error("Failed to load members");
+      return res.json();
+    },
   });
 
   const updateMutation = useMutation({
@@ -226,7 +248,11 @@ export default function WorkspaceOverviewPage() {
   );
   const role = boardsQuery.data?.currentUserRole ?? workspace?.role;
   const canManage = role ? canManageBoards(role) : false;
-  const canEdit = role ? canEditWorkspace(role) : false;
+  const canInvite = role ? canInviteMembers(role) : false;
+
+  const members = membersQuery.data?.members ?? [];
+  const visibleMembers = members.slice(0, 4);
+  const overflowMemberCount = Math.max(0, members.length - 4);
 
   const filteredBoards = useMemo(
     () =>
@@ -292,31 +318,43 @@ export default function WorkspaceOverviewPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            nativeButton={false}
-            render={<Link href={`/workspaces/${workspaceId}/members`} />}
-          >
-            <Users className="mr-1.5 size-4" />
-            Members
-          </Button>
-          {canEdit && (
+        <div className="flex items-center gap-2.5">
+          {members.length > 0 && (
+            <Link
+              href={`/workspaces/${workspaceId}/members`}
+              title="View workspace members"
+              className="flex items-center gap-2 rounded-lg px-1.5 py-1 transition-colors hover:bg-muted/70"
+            >
+              <AvatarGroup>
+                {visibleMembers.map((member) => (
+                  <span
+                    key={member.id}
+                    title={`${member.user.name} (${member.role})`}
+                  >
+                    <UserAvatar
+                      name={member.user.name}
+                      image={member.user.image}
+                      size="sm"
+                      className="ring-2 ring-background"
+                    />
+                  </span>
+                ))}
+                {overflowMemberCount > 0 && (
+                  <AvatarGroupCount className="size-6 text-[10px] font-medium">
+                    +{overflowMemberCount}
+                  </AvatarGroupCount>
+                )}
+              </AvatarGroup>
+            </Link>
+          )}
+          {canInvite && (
             <Button
               variant="outline"
               size="sm"
-              nativeButton={false}
-              render={<Link href={`/workspaces/${workspaceId}/settings`} />}
+              onClick={() => setInviteOpen(true)}
             >
-              <Settings className="mr-1.5 size-4" />
-              Settings
-            </Button>
-          )}
-          {canManage && (
-            <Button size="sm" onClick={() => setCreateOpen(true)}>
-              <Plus className="mr-1.5 size-4" />
-              New Board
+              <UserPlus className="mr-1.5 size-4" />
+              Invite
             </Button>
           )}
         </div>
@@ -331,21 +369,27 @@ export default function WorkspaceOverviewPage() {
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-          <Card className="border-border/80 py-0">
-            <CardContent className="flex items-center gap-3 p-3.5">
-              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-muted/50">
-                <FolderKanban className="size-4 text-muted-foreground" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[11px] font-medium text-muted-foreground">
-                  Boards
-                </p>
-                <p className="text-lg font-semibold tabular-nums">
-                  {stats?.boardCount ?? boards.length}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
+          <button
+            type="button"
+            onClick={() => setActiveTab("boards")}
+            className="text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Card className="h-full border-border/80 py-0 transition-colors hover:border-foreground/30">
+              <CardContent className="flex items-center gap-3 p-3.5">
+                <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-muted/50">
+                  <FolderKanban className="size-4 text-muted-foreground" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    Boards
+                  </p>
+                  <p className="text-lg font-semibold tabular-nums">
+                    {stats?.boardCount ?? boards.length}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          </button>
 
           <Card className="border-border/80 py-0">
             <CardContent className="flex items-center gap-3 p-3.5">
@@ -370,21 +414,27 @@ export default function WorkspaceOverviewPage() {
             </CardContent>
           </Card>
 
-          <Card className="border-border/80 py-0">
-            <CardContent className="flex items-center gap-3 p-3.5">
-              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-muted/50">
-                <UserCheck className="size-4 text-muted-foreground" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[11px] font-medium text-muted-foreground">
-                  My Active
-                </p>
-                <p className="text-lg font-semibold tabular-nums">
-                  {stats?.myAssignedTasks ?? 0}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
+          <button
+            type="button"
+            onClick={() => setActiveTab("my-tasks")}
+            className="text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Card className="h-full border-border/80 py-0 transition-colors hover:border-foreground/30">
+              <CardContent className="flex items-center gap-3 p-3.5">
+                <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-muted/50">
+                  <UserCheck className="size-4 text-muted-foreground" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    My Active
+                  </p>
+                  <p className="text-lg font-semibold tabular-nums">
+                    {stats?.myAssignedTasks ?? 0}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          </button>
 
           <Card
             className={cn(
@@ -446,407 +496,422 @@ export default function WorkspaceOverviewPage() {
         </div>
       )}
 
-      {/* Boards Section */}
-      <section className="space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold tracking-tight">Boards</h2>
-            <Badge variant="secondary" className="text-[11px] tabular-nums">
-              {boards.length}
-            </Badge>
-          </div>
-
-          {boards.length > 0 && (
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <div className="relative w-full sm:w-56">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={boardSearch}
-                  onChange={(e) => setBoardSearch(e.target.value)}
-                  placeholder="Filter boards..."
-                  aria-label="Filter boards"
-                  className="h-8 pl-8 pr-7 text-xs"
-                />
-                {boardSearch && (
-                  <button
-                    type="button"
-                    onClick={() => setBoardSearch("")}
-                    aria-label="Clear board search"
-                    className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  >
-                    <X className="size-3.5" />
-                  </button>
-                )}
-              </div>
-
-              <Select
-                value={boardSort}
-                onValueChange={(value) => {
-                  if (value) setBoardSort(value as BoardSortOption);
-                }}
+      {/* Main Content Tabs: Boards | My Tasks | Activity */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => {
+          if (value) setActiveTab(value as "boards" | "my-tasks" | "activity");
+        }}
+        className="space-y-4"
+      >
+        <div className="flex flex-col gap-3 border-b border-border/70 pb-2 sm:flex-row sm:items-center sm:justify-between">
+          <TabsList variant="line" className="gap-2 p-0">
+            <TabsTrigger value="boards" className="px-2 py-1.5 text-sm">
+              <FolderKanban className="size-3.5" />
+              Boards
+              <Badge
+                variant="secondary"
+                className="ml-0.5 h-4 px-1.5 text-[10px] tabular-nums"
               >
-                <SelectTrigger
-                  size="default"
-                  aria-label="Sort boards"
-                  className="w-full sm:w-[168px]"
-                >
-                  <span className="flex items-center gap-1.5 truncate text-xs">
-                    <ArrowUpDown className="size-3.5 text-muted-foreground" />
-                    {BOARD_SORT_LABELS[boardSort]}
-                  </span>
-                </SelectTrigger>
-                <SelectContent align="end">
-                  <SelectItem value="updated">Recently Updated</SelectItem>
-                  <SelectItem value="name">Name (A–Z)</SelectItem>
-                  <SelectItem value="tasks">Most Tasks</SelectItem>
-                  <SelectItem value="progress">Highest Progress</SelectItem>
-                </SelectContent>
-              </Select>
+                {boards.length}
+              </Badge>
+            </TabsTrigger>
+            <TabsTrigger value="my-tasks" className="px-2 py-1.5 text-sm">
+              <UserCheck className="size-3.5" />
+              My Tasks
+              <Badge
+                variant="secondary"
+                className="ml-0.5 h-4 px-1.5 text-[10px] tabular-nums"
+              >
+                {stats?.myAssignedTasks ?? myTasks.length}
+              </Badge>
+            </TabsTrigger>
+            <TabsTrigger value="activity" className="px-2 py-1.5 text-sm">
+              <Activity className="size-3.5" />
+              Activity
+            </TabsTrigger>
+          </TabsList>
+
+          {activeTab === "boards" && (boards.length > 0 || canManage) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {boards.length > 0 && (
+                <>
+                  <div className="relative w-full sm:w-52">
+                    <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={boardSearch}
+                      onChange={(e) => setBoardSearch(e.target.value)}
+                      placeholder="Filter boards..."
+                      aria-label="Filter boards"
+                      className="h-8 pl-8 pr-7 text-xs"
+                    />
+                    {boardSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setBoardSearch("")}
+                        aria-label="Clear board search"
+                        className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <Select
+                    value={boardSort}
+                    onValueChange={(value) => {
+                      if (value) setBoardSort(value as BoardSortOption);
+                    }}
+                  >
+                    <SelectTrigger
+                      size="default"
+                      aria-label="Sort boards"
+                      className="w-full sm:w-[164px]"
+                    >
+                      <span className="flex items-center gap-1.5 truncate text-xs">
+                        <ArrowUpDown className="size-3.5 text-muted-foreground" />
+                        {BOARD_SORT_LABELS[boardSort]}
+                      </span>
+                    </SelectTrigger>
+                    <SelectContent align="end">
+                      <SelectItem value="updated">Recently Updated</SelectItem>
+                      <SelectItem value="name">Name (A–Z)</SelectItem>
+                      <SelectItem value="tasks">Most Tasks</SelectItem>
+                      <SelectItem value="progress">Highest Progress</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </>
+              )}
+
+              {canManage && (
+                <Button size="sm" onClick={() => setCreateOpen(true)}>
+                  <Plus className="mr-1.5 size-4" />
+                  New Board
+                </Button>
+              )}
             </div>
           )}
         </div>
 
-        {boards.length === 0 ? (
-          <Card className="border-dashed">
-            <CardContent className="flex flex-col items-center justify-center py-14 text-center">
-              <FolderKanban className="mb-3 size-8 text-muted-foreground" />
-              <p className="font-medium">No boards in this workspace yet</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {canManage
-                  ? "Create your first board from a template to start tracking tasks."
-                  : "Ask a workspace owner or admin to create a board."}
-              </p>
-              {canManage && (
-                <Button className="mt-4" onClick={() => setCreateOpen(true)}>
-                  <Plus className="mr-1.5 size-4" />
-                  Create Board
-                </Button>
-              )}
-            </CardContent>
-          </Card>
-        ) : filteredBoards.length === 0 ? (
-          <Card className="border-dashed">
-            <CardContent className="flex flex-col items-center justify-center py-10 text-center">
-              <Search className="mb-2 size-5 text-muted-foreground" />
-              <p className="text-sm font-medium">No boards match &quot;{boardSearch}&quot;</p>
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-3"
-                onClick={() => setBoardSearch("")}
-              >
-                Clear search
-              </Button>
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredBoards.map((board) => {
-              const completed = board.completedTaskCount ?? 0;
-              const rate = getBoardCompletionRate(completed, board.taskCount);
-
-              return (
-                <Card
-                  key={board.id}
-                  className="group flex flex-col justify-between border-border/80 transition-all hover:border-foreground/30 hover:shadow-sm"
+        {/* Boards Tab */}
+        <TabsContent value="boards" className="mt-0">
+          {boards.length === 0 ? (
+            <Card className="border-dashed">
+              <CardContent className="flex flex-col items-center justify-center py-14 text-center">
+                <FolderKanban className="mb-3 size-8 text-muted-foreground" />
+                <p className="font-medium">No boards in this workspace yet</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {canManage
+                    ? "Create your first board from a template to start tracking tasks."
+                    : "Ask a workspace owner or admin to create a board."}
+                </p>
+                {canManage && (
+                  <Button className="mt-4" onClick={() => setCreateOpen(true)}>
+                    <Plus className="mr-1.5 size-4" />
+                    Create Board
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
+          ) : filteredBoards.length === 0 ? (
+            <Card className="border-dashed">
+              <CardContent className="flex flex-col items-center justify-center py-10 text-center">
+                <Search className="mb-2 size-5 text-muted-foreground" />
+                <p className="text-sm font-medium">
+                  No boards match &quot;{boardSearch}&quot;
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-3"
+                  onClick={() => setBoardSearch("")}
                 >
-                  <CardHeader className="pb-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <Link
-                        href={`/workspaces/${workspaceId}/boards/${board.id}`}
-                        className="min-w-0 flex-1"
-                      >
-                        <CardTitle className="truncate text-base group-hover:underline">
-                          {board.title}
-                        </CardTitle>
-                      </Link>
-                      {canManage && (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger
-                            render={
-                              <Button
-                                variant="ghost"
-                                size="icon-xs"
-                                aria-label="Board options"
-                              />
-                            }
-                          >
-                            <MoreHorizontal className="size-4" />
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem
-                              onClick={() => {
-                                setEditingBoard(board);
-                                setEditTitle(board.title);
-                                setEditDescription(board.description ?? "");
-                              }}
-                            >
-                              <Pencil className="mr-2 size-3.5" />
-                              Edit Board
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onClick={() => setDeletingBoard(board)}
-                            >
-                              <Trash2 className="mr-2 size-3.5" />
-                              Delete Board
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      )}
-                    </div>
+                  Clear search
+                </Button>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredBoards.map((board) => {
+                const completed = board.completedTaskCount ?? 0;
+                const rate = getBoardCompletionRate(completed, board.taskCount);
 
-                    <CardDescription className="line-clamp-2 min-h-[2.25rem] text-xs">
-                      {board.description || "No description provided."}
-                    </CardDescription>
-
-                    {/* Progress bar */}
-                    <div className="space-y-1.5 pt-2">
-                      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                        <span className="inline-flex items-center gap-1">
-                          <CheckCircle2 className="size-3" />
-                          {board.taskCount > 0
-                            ? `${completed}/${board.taskCount} completed`
-                            : "No tasks yet"}
-                        </span>
-                        <span className="font-medium tabular-nums">
-                          {rate}%
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                        <div
-                          className={cn(
-                            "h-full rounded-full transition-all",
-                            rate === 100 && board.taskCount > 0
-                              ? "bg-emerald-500"
-                              : "bg-foreground/80"
-                          )}
-                          style={{ width: `${rate}%` }}
-                        />
-                      </div>
-                    </div>
-                  </CardHeader>
-
-                  <CardFooter className="flex items-center justify-between border-t border-border/60 pt-3 text-xs text-muted-foreground">
-                    <div className="flex items-center gap-3">
-                      <span className="flex items-center gap-1">
-                        <Columns3 className="size-3.5" />
-                        {board.columnCount} cols
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <Clock className="size-3" />
-                        {formatRelativeTime(board.updatedAt)}
-                      </span>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      nativeButton={false}
-                      render={
+                return (
+                  <Card
+                    key={board.id}
+                    className="group flex flex-col justify-between border-border/80 transition-all hover:border-foreground/30 hover:shadow-sm"
+                  >
+                    <CardHeader className="pb-3">
+                      <div className="flex items-start justify-between gap-2">
                         <Link
                           href={`/workspaces/${workspaceId}/boards/${board.id}`}
-                        />
-                      }
-                    >
-                      Open
-                      <ArrowRight className="ml-1 size-3" />
-                    </Button>
-                  </CardFooter>
-                </Card>
-              );
-            })}
-          </div>
-        )}
-      </section>
+                          className="min-w-0 flex-1"
+                        >
+                          <CardTitle className="truncate text-base group-hover:underline">
+                            {board.title}
+                          </CardTitle>
+                        </Link>
+                        {canManage && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger
+                              render={
+                                <Button
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  aria-label="Board options"
+                                />
+                              }
+                            >
+                              <MoreHorizontal className="size-4" />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  setEditingBoard(board);
+                                  setEditTitle(board.title);
+                                  setEditDescription(board.description ?? "");
+                                }}
+                              >
+                                <Pencil className="mr-2 size-3.5" />
+                                Edit Board
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onClick={() => setDeletingBoard(board)}
+                              >
+                                <Trash2 className="mr-2 size-3.5" />
+                                Delete Board
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
+                      </div>
 
-      {/* My Tasks & Recent Activity */}
-      <section className="grid gap-6 lg:grid-cols-2">
-        {/* My Tasks in this Workspace */}
-        <Card className="border-border/80">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-            <div className="flex items-center gap-2">
-              <UserCheck className="size-4 text-muted-foreground" />
-              <CardTitle className="text-sm font-semibold">
-                My Tasks in this Workspace
-              </CardTitle>
+                      <CardDescription className="line-clamp-2 min-h-[2.25rem] text-xs">
+                        {board.description || "No description provided."}
+                      </CardDescription>
+
+                      {/* Progress bar */}
+                      <div className="space-y-1.5 pt-2">
+                        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                          <span className="inline-flex items-center gap-1">
+                            <CheckCircle2 className="size-3" />
+                            {board.taskCount > 0
+                              ? `${completed}/${board.taskCount} completed`
+                              : "No tasks yet"}
+                          </span>
+                          <span className="font-medium tabular-nums">
+                            {rate}%
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                          <div
+                            className={cn(
+                              "h-full rounded-full transition-all",
+                              rate === 100 && board.taskCount > 0
+                                ? "bg-emerald-500"
+                                : "bg-foreground/80"
+                            )}
+                            style={{ width: `${rate}%` }}
+                          />
+                        </div>
+                      </div>
+                    </CardHeader>
+
+                    <CardFooter className="flex items-center justify-between border-t border-border/60 pt-3 text-xs text-muted-foreground">
+                      <div className="flex items-center gap-3">
+                        <span className="flex items-center gap-1">
+                          <Columns3 className="size-3.5" />
+                          {board.columnCount} cols
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Clock className="size-3" />
+                          {formatRelativeTime(board.updatedAt)}
+                        </span>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        nativeButton={false}
+                        render={
+                          <Link
+                            href={`/workspaces/${workspaceId}/boards/${board.id}`}
+                          />
+                        }
+                      >
+                        Open
+                        <ArrowRight className="ml-1 size-3" />
+                      </Button>
+                    </CardFooter>
+                  </Card>
+                );
+              })}
             </div>
-            <Badge variant="secondary" className="text-[11px] tabular-nums">
-              {stats?.myAssignedTasks ?? myTasks.length}
-            </Badge>
-          </CardHeader>
-          <CardContent className="pt-0">
-            {overviewQuery.isLoading ? (
-              <div className="space-y-2.5">
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <Skeleton key={i} className="h-14 rounded-lg" />
-                ))}
-              </div>
-            ) : myTasks.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-10 text-center">
+          )}
+        </TabsContent>
+
+        {/* My Tasks Tab */}
+        <TabsContent value="my-tasks" className="mt-0">
+          {overviewQuery.isLoading ? (
+            <div className="space-y-2.5">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-14 rounded-lg" />
+              ))}
+            </div>
+          ) : myTasks.length === 0 ? (
+            <Card className="border-dashed">
+              <CardContent className="flex flex-col items-center justify-center py-12 text-center">
                 <CheckCircle2 className="mb-2 size-6 text-muted-foreground" />
                 <p className="text-sm font-medium">All caught up!</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   No active tasks assigned to you across this workspace.
                 </p>
-              </div>
-            ) : (
-              <div className="divide-y divide-border/60 rounded-lg border border-border/70">
-                {myTasks.map((task) => {
-                  const priorityMeta = PRIORITY_STYLES[task.priority];
-                  const colColor = getBoardColor(task.column.color);
-                  const overdue = isOverdue(task.dueDate);
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="divide-y divide-border/60 rounded-xl border border-border/80 bg-card">
+              {myTasks.map((task) => {
+                const priorityMeta = PRIORITY_STYLES[task.priority];
+                const colColor = getBoardColor(task.column.color);
+                const overdue = isOverdue(task.dueDate);
 
-                  return (
-                    <Link
-                      key={task.id}
-                      href={`/workspaces/${workspaceId}/boards/${task.board.id}?task=${task.id}`}
-                      className="flex items-start justify-between gap-3 p-3 transition-colors hover:bg-muted/40"
-                    >
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <p className="truncate text-sm font-medium">
-                          {task.title}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                          <span className="truncate font-medium text-foreground/80">
-                            {task.board.title}
-                          </span>
-                          <span>·</span>
-                          <span className="inline-flex items-center gap-1">
-                            {colColor && (
-                              <span
-                                className={cn(
-                                  "size-1.5 rounded-full",
-                                  colColor.dotClass
-                                )}
-                              />
-                            )}
-                            {task.column.title}
-                          </span>
-                          {task.subtaskSummary.total > 0 && (
-                            <>
-                              <span>·</span>
-                              <span className="inline-flex items-center gap-1 tabular-nums">
-                                <CheckSquare className="size-3" />
-                                {task.subtaskSummary.completed}/
-                                {task.subtaskSummary.total}
-                              </span>
-                            </>
+                return (
+                  <Link
+                    key={task.id}
+                    href={`/workspaces/${workspaceId}/boards/${task.board.id}?task=${task.id}`}
+                    className="flex items-center justify-between gap-4 p-3.5 transition-colors hover:bg-muted/40"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="truncate text-sm font-medium">
+                        {task.title}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <span className="truncate font-medium text-foreground/80">
+                          {task.board.title}
+                        </span>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-1">
+                          {colColor && (
+                            <span
+                              className={cn(
+                                "size-1.5 rounded-full",
+                                colColor.dotClass
+                              )}
+                            />
                           )}
-                        </div>
-                      </div>
-
-                      <div className="flex shrink-0 flex-col items-end gap-1.5">
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            "px-1.5 py-0 text-[10px] font-medium",
-                            priorityMeta.className
-                          )}
-                        >
-                          {priorityMeta.label}
-                        </Badge>
-                        {task.dueDate && (
-                          <span
-                            className={cn(
-                              "inline-flex items-center gap-1 text-[11px] tabular-nums",
-                              overdue
-                                ? "font-medium text-rose-600 dark:text-rose-400"
-                                : "text-muted-foreground"
-                            )}
-                          >
-                            <Calendar className="size-3" />
-                            {formatDueDate(task.dueDate)}
-                          </span>
+                          {task.column.title}
+                        </span>
+                        {task.subtaskSummary.total > 0 && (
+                          <>
+                            <span>·</span>
+                            <span className="inline-flex items-center gap-1 tabular-nums">
+                              <CheckSquare className="size-3" />
+                              {task.subtaskSummary.completed}/
+                              {task.subtaskSummary.total}
+                            </span>
+                          </>
                         )}
                       </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+                    </div>
 
-        {/* Recent Activity across all boards */}
-        <Card className="border-border/80">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-            <div className="flex items-center gap-2">
-              <Activity className="size-4 text-muted-foreground" />
-              <CardTitle className="text-sm font-semibold">
-                Recent Activity
-              </CardTitle>
+                    <div className="flex shrink-0 items-center gap-2.5">
+                      {task.dueDate && (
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1 text-xs tabular-nums",
+                            overdue
+                              ? "font-medium text-rose-600 dark:text-rose-400"
+                              : "text-muted-foreground"
+                          )}
+                        >
+                          <Calendar className="size-3.5" />
+                          {formatDueDate(task.dueDate)}
+                        </span>
+                      )}
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          "px-1.5 py-0 text-[10px] font-medium",
+                          priorityMeta.className
+                        )}
+                      >
+                        {priorityMeta.label}
+                      </Badge>
+                    </div>
+                  </Link>
+                );
+              })}
             </div>
-            <span className="text-[11px] text-muted-foreground">
-              Across all boards
-            </span>
-          </CardHeader>
-          <CardContent className="pt-0">
-            {overviewQuery.isLoading ? (
-              <div className="space-y-2.5">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <Skeleton key={i} className="h-12 rounded-lg" />
-                ))}
-              </div>
-            ) : recentActivities.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-10 text-center">
+          )}
+        </TabsContent>
+
+        {/* Activity Tab */}
+        <TabsContent value="activity" className="mt-0">
+          {overviewQuery.isLoading ? (
+            <div className="space-y-2.5">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-12 rounded-lg" />
+              ))}
+            </div>
+          ) : recentActivities.length === 0 ? (
+            <Card className="border-dashed">
+              <CardContent className="flex flex-col items-center justify-center py-12 text-center">
                 <Activity className="mb-2 size-6 text-muted-foreground" />
                 <p className="text-sm font-medium">No activity yet</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   Updates across your boards will appear here.
                 </p>
-              </div>
-            ) : (
-              <div className="divide-y divide-border/60 rounded-lg border border-border/70">
-                {recentActivities.map((act) => {
-                  const href = act.taskId
-                    ? `/workspaces/${workspaceId}/boards/${act.board.id}?task=${act.taskId}`
-                    : `/workspaces/${workspaceId}/boards/${act.board.id}`;
-                  const message = formatActivityMessage(
-                    act.action,
-                    act.metadata,
-                    act.task?.title
-                  );
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="divide-y divide-border/60 rounded-xl border border-border/80 bg-card">
+              {recentActivities.map((act) => {
+                const href = act.taskId
+                  ? `/workspaces/${workspaceId}/boards/${act.board.id}?task=${act.taskId}`
+                  : `/workspaces/${workspaceId}/boards/${act.board.id}`;
+                const message = formatActivityMessage(
+                  act.action,
+                  act.metadata,
+                  act.task?.title
+                );
 
-                  return (
-                    <Link
-                      key={act.id}
-                      href={href}
-                      className="flex items-start gap-3 p-3 transition-colors hover:bg-muted/40"
-                    >
-                      <UserAvatar
-                        name={act.actor.name}
-                        image={act.actor.image}
-                        size="sm"
-                        className="mt-0.5 shrink-0"
-                      />
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <p className="text-xs leading-relaxed">
-                          <span className="font-medium text-foreground">
-                            {act.actor.name}
-                          </span>{" "}
-                          <span className="text-muted-foreground">
-                            {message}
-                          </span>
-                        </p>
-                        <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                          <Badge
-                            variant="secondary"
-                            className="h-4 px-1.5 text-[10px] font-normal"
-                          >
-                            {act.board.title}
-                          </Badge>
-                          <span>·</span>
-                          <span>{formatRelativeTime(act.createdAt)}</span>
-                        </div>
+                return (
+                  <Link
+                    key={act.id}
+                    href={href}
+                    className="flex items-start gap-3 p-3.5 transition-colors hover:bg-muted/40"
+                  >
+                    <UserAvatar
+                      name={act.actor.name}
+                      image={act.actor.image}
+                      size="sm"
+                      className="mt-0.5 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-xs leading-relaxed sm:text-sm">
+                        <span className="font-medium text-foreground">
+                          {act.actor.name}
+                        </span>{" "}
+                        <span className="text-muted-foreground">{message}</span>
+                      </p>
+                      <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                        <Badge
+                          variant="secondary"
+                          className="h-4 px-1.5 text-[10px] font-normal"
+                        >
+                          {act.board.title}
+                        </Badge>
+                        <span>·</span>
+                        <span>{formatRelativeTime(act.createdAt)}</span>
                       </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </section>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
 
       {/* Create Board Dialog with Templates */}
       <CreateBoardDialog
@@ -854,6 +919,16 @@ export default function WorkspaceOverviewPage() {
         open={createOpen}
         onOpenChange={setCreateOpen}
       />
+
+      {/* Invite Member Dialog */}
+      {role && canInvite && (
+        <InviteMemberDialog
+          workspaceId={workspaceId}
+          actorRole={role}
+          open={inviteOpen}
+          onOpenChange={setInviteOpen}
+        />
+      )}
 
       {/* Edit Board Dialog */}
       <Dialog
