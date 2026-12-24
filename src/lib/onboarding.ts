@@ -19,6 +19,10 @@ export async function ensureStarterWorkspace(
   const workspaceName = `${firstName}'s Workspace`;
 
   return prisma.$transaction(async (tx) => {
+    // Serialize starter-workspace creation per user across concurrent requests
+    // (transaction-scoped advisory lock is safe with Neon PgBouncer pooling)
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`starter-workspace:${userId}`}))`;
+
     const doubleCheck = await tx.workspaceMember.findFirst({
       where: { userId },
       orderBy: { joinedAt: "asc" },
