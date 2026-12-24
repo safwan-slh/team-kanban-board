@@ -27,6 +27,7 @@ import {
   CalendarDays,
   Check,
   Columns3,
+  Command,
   FilterX,
   Kanban,
   Keyboard,
@@ -977,18 +978,24 @@ export function KanbanBoardClient({
         : data.members.find((m) => m.userId === assigneeFilter)?.user.name ??
           "Assignee";
 
-  const activeFilterCount =
-    (assigneeFilter !== "ALL" ? 1 : 0) +
-    (priorityFilter !== "ALL" ? 1 : 0) +
-    (labelFilter !== "ALL" ? 1 : 0) +
-    (overdueOnly ? 1 : 0);
-
   const isMyTasksActive = assigneeFilter === data.currentUserId;
   const myTasksCount = data.columns.reduce(
     (sum, col) =>
       sum + col.tasks.filter((t) => t.assigneeId === data.currentUserId).length,
     0
   );
+
+  const activeFilterCount =
+    (assigneeFilter !== "ALL" ? 1 : 0) +
+    (priorityFilter !== "ALL" ? 1 : 0) +
+    (labelFilter !== "ALL" ? 1 : 0) +
+    (overdueOnly ? 1 : 0);
+
+  const popoverFilterCount =
+    (assigneeFilter !== "ALL" && !isMyTasksActive ? 1 : 0) +
+    (priorityFilter !== "ALL" ? 1 : 0) +
+    (labelFilter !== "ALL" ? 1 : 0) +
+    (overdueOnly ? 1 : 0);
 
   const selectedLabelFilterObj =
     labelFilter === "ALL"
@@ -1050,6 +1057,31 @@ export function KanbanBoardClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Open command palette"
+                    onClick={() => setCommandPaletteOpen(true)}
+                  />
+                }
+              >
+                <Command className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                <span>Command Palette</span>
+                <kbd
+                  data-slot="kbd"
+                  className="rounded bg-background/20 px-1 py-0.5 font-mono text-[10px]"
+                >
+                  ⌘K
+                </kbd>
+              </TooltipContent>
+            </Tooltip>
+
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -1130,15 +1162,29 @@ export function KanbanBoardClient({
 
             <div className="mx-0.5 h-5 w-px bg-border" aria-hidden="true" />
 
-            <Button
-              size="sm"
-              disabled={data.columns.length === 0}
-              title="New task (C)"
-              onClick={() => openCreateTaskModal(data.columns[0]?.id)}
-            >
-              <Plus className="mr-1.5 size-3.5" />
-              New Task
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="sm"
+                    disabled={data.columns.length === 0}
+                    onClick={() => openCreateTaskModal(data.columns[0]?.id)}
+                  />
+                }
+              >
+                <Plus className="mr-1.5 size-3.5" />
+                New Task
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                <span>New Task</span>
+                <kbd
+                  data-slot="kbd"
+                  className="rounded bg-background/20 px-1 py-0.5 font-mono text-[10px]"
+                >
+                  C
+                </kbd>
+              </TooltipContent>
+            </Tooltip>
           </div>
         </div>
 
@@ -1153,7 +1199,19 @@ export function KanbanBoardClient({
               onChange={(e) => setSearch(e.target.value)}
               className="h-8 pr-7 pl-8 text-xs"
             />
-            {!search && (
+            {search ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  setSearch("");
+                  searchInputRef.current?.focus();
+                }}
+                className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <X className="size-3" />
+              </button>
+            ) : (
               <kbd className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border border-border bg-muted px-1 font-mono text-[10px] text-muted-foreground sm:inline-block">
                 /
               </kbd>
@@ -1195,7 +1253,7 @@ export function KanbanBoardClient({
               render={
                 <Button
                   type="button"
-                  variant={activeFilterCount > 0 ? "secondary" : "outline"}
+                  variant={popoverFilterCount > 0 ? "secondary" : "outline"}
                   size="sm"
                   className="h-8 gap-1.5 text-xs"
                 />
@@ -1203,9 +1261,9 @@ export function KanbanBoardClient({
             >
               <SlidersHorizontal className="size-3.5" />
               Filter
-              {activeFilterCount > 0 && (
+              {popoverFilterCount > 0 && (
                 <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-medium text-background">
-                  {activeFilterCount}
+                  {popoverFilterCount}
                 </span>
               )}
             </PopoverTrigger>
@@ -1355,36 +1413,38 @@ export function KanbanBoardClient({
             </PopoverContent>
           </Popover>
 
-          <Select
-            value={sortBy}
-            onValueChange={(v) => {
-              if (v === "manual" || v === "priority" || v === "dueDate") {
-                setSortBy(v);
-              }
-            }}
-          >
-            <SelectTrigger
-              size="sm"
-              className="h-8 w-36 text-xs"
-              aria-label="Sort tasks"
+          {viewMode !== "calendar" && (
+            <Select
+              value={sortBy}
+              onValueChange={(v) => {
+                if (v === "manual" || v === "priority" || v === "dueDate") {
+                  setSortBy(v);
+                }
+              }}
             >
-              <ArrowUpDown className="mr-1 size-3 shrink-0 text-muted-foreground" />
-              <SelectValue>
-                <span>
-                  {sortBy === "manual"
-                    ? "Sort: Manual"
-                    : sortBy === "priority"
-                      ? "Sort: Priority"
-                      : "Sort: Due Date"}
-                </span>
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="manual">Manual</SelectItem>
-              <SelectItem value="priority">Priority</SelectItem>
-              <SelectItem value="dueDate">Due Date</SelectItem>
-            </SelectContent>
-          </Select>
+              <SelectTrigger
+                size="sm"
+                className="h-8 w-36 text-xs"
+                aria-label="Sort tasks"
+              >
+                <ArrowUpDown className="mr-1 size-3 shrink-0 text-muted-foreground" />
+                <SelectValue>
+                  <span>
+                    {sortBy === "manual"
+                      ? "Sort: Manual"
+                      : sortBy === "priority"
+                        ? "Sort: Priority"
+                        : "Sort: Due Date"}
+                  </span>
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="manual">Manual</SelectItem>
+                <SelectItem value="priority">Priority</SelectItem>
+                <SelectItem value="dueDate">Due Date</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
 
           {viewMode === "list" && (
             <Select
@@ -1427,76 +1487,120 @@ export function KanbanBoardClient({
             </Select>
           )}
 
-          {/* View Switcher, Command Palette & Shortcuts Help */}
+          {/* View Switcher & Shortcuts Help */}
           <div className="ml-auto flex items-center gap-1.5">
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              className="hidden h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground sm:inline-flex"
-              title="Open command palette (⌘K / Ctrl+K)"
-              onClick={() => setCommandPaletteOpen(true)}
-            >
-              <Search className="size-3" />
-              <span>Command</span>
-              <kbd className="rounded border border-border bg-muted px-1 font-mono text-[10px]">
-                ⌘K
-              </kbd>
-            </Button>
             <div
               role="group"
               aria-label="Board view mode"
               className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5"
             >
-              <Button
-                type="button"
-                variant={viewMode === "board" ? "secondary" : "ghost"}
-                size="xs"
-                title="Board view (1)"
-                className="h-6 gap-1 px-2 text-xs"
-                onClick={() => setViewMode("board")}
-                aria-pressed={viewMode === "board"}
-              >
-                <Kanban className="size-3.5" />
-                Board
-              </Button>
-              <Button
-                type="button"
-                variant={viewMode === "list" ? "secondary" : "ghost"}
-                size="xs"
-                title="List view (2)"
-                className="h-6 gap-1 px-2 text-xs"
-                onClick={() => setViewMode("list")}
-                aria-pressed={viewMode === "list"}
-              >
-                <List className="size-3.5" />
-                List
-              </Button>
-              <Button
-                type="button"
-                variant={viewMode === "calendar" ? "secondary" : "ghost"}
-                size="xs"
-                title="Calendar view (3)"
-                className="h-6 gap-1 px-2 text-xs"
-                onClick={() => setViewMode("calendar")}
-                aria-pressed={viewMode === "calendar"}
-              >
-                <CalendarDays className="size-3.5" />
-                Calendar
-              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant={viewMode === "board" ? "secondary" : "ghost"}
+                      size="xs"
+                      className="h-6 gap-1 px-2 text-xs"
+                      onClick={() => setViewMode("board")}
+                      aria-pressed={viewMode === "board"}
+                    />
+                  }
+                >
+                  <Kanban className="size-3.5" />
+                  Board
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  <span>Board view</span>
+                  <kbd
+                    data-slot="kbd"
+                    className="rounded bg-background/20 px-1 py-0.5 font-mono text-[10px]"
+                  >
+                    1
+                  </kbd>
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant={viewMode === "list" ? "secondary" : "ghost"}
+                      size="xs"
+                      className="h-6 gap-1 px-2 text-xs"
+                      onClick={() => setViewMode("list")}
+                      aria-pressed={viewMode === "list"}
+                    />
+                  }
+                >
+                  <List className="size-3.5" />
+                  List
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  <span>List view</span>
+                  <kbd
+                    data-slot="kbd"
+                    className="rounded bg-background/20 px-1 py-0.5 font-mono text-[10px]"
+                  >
+                    2
+                  </kbd>
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant={viewMode === "calendar" ? "secondary" : "ghost"}
+                      size="xs"
+                      className="h-6 gap-1 px-2 text-xs"
+                      onClick={() => setViewMode("calendar")}
+                      aria-pressed={viewMode === "calendar"}
+                    />
+                  }
+                >
+                  <CalendarDays className="size-3.5" />
+                  Calendar
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  <span>Calendar view</span>
+                  <kbd
+                    data-slot="kbd"
+                    className="rounded bg-background/20 px-1 py-0.5 font-mono text-[10px]"
+                  >
+                    3
+                  </kbd>
+                </TooltipContent>
+              </Tooltip>
             </div>
 
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              className="size-7 text-muted-foreground hover:text-foreground"
-              title="Keyboard shortcuts (?)"
-              aria-label="Keyboard shortcuts"
-              onClick={() => setShortcutsOpen(true)}
-            >
-              <Keyboard className="size-3.5" />
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    className="size-7 text-muted-foreground hover:text-foreground"
+                    aria-label="Keyboard shortcuts"
+                    onClick={() => setShortcutsOpen(true)}
+                  />
+                }
+              >
+                <Keyboard className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                <span>Keyboard shortcuts</span>
+                <kbd
+                  data-slot="kbd"
+                  className="rounded bg-background/20 px-1 py-0.5 font-mono text-[10px]"
+                >
+                  ?
+                </kbd>
+              </TooltipContent>
+            </Tooltip>
           </div>
         </div>
 
