@@ -11,6 +11,7 @@ import {
   canLeaveWorkspace,
   canManageBoards,
   canManageColumns,
+  canManageLabels,
   canModifyComment,
   canRemoveMember,
   canTransferOwnership,
@@ -85,6 +86,10 @@ describe("RBAC Permission Matrix", () => {
     expect(canManageColumns("OWNER")).toBe(true);
     expect(canManageColumns("ADMIN")).toBe(true);
     expect(canManageColumns("MEMBER")).toBe(false);
+
+    expect(canManageLabels("OWNER")).toBe(true);
+    expect(canManageLabels("ADMIN")).toBe(true);
+    expect(canManageLabels("MEMBER")).toBe(false);
 
     expect(canCreateOrEditTask("OWNER")).toBe(true);
     expect(canCreateOrEditTask("ADMIN")).toBe(true);

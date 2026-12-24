@@ -60,6 +60,24 @@ export async function POST(request: Request, { params }: Params) {
       }
     }
 
+    const uniqueLabelIds = parsed.labelIds
+      ? Array.from(new Set(parsed.labelIds))
+      : [];
+
+    if (uniqueLabelIds.length > 0) {
+      const validLabels = await prisma.label.findMany({
+        where: {
+          boardId,
+          id: { in: uniqueLabelIds },
+        },
+        select: { id: true },
+      });
+
+      if (validLabels.length !== uniqueLabelIds.length) {
+        throw new ApiError(400, "One or more labels do not belong to this board");
+      }
+    }
+
     const task = await prisma.$transaction(async (tx) => {
       const lastTask = await tx.task.findFirst({
         where: { columnId: column.id },
@@ -85,6 +103,12 @@ export async function POST(request: Request, { params }: Params) {
               : null,
           assigneeId,
           creatorId: session.user.id,
+          labels:
+            uniqueLabelIds.length > 0
+              ? {
+                  create: uniqueLabelIds.map((labelId) => ({ labelId })),
+                }
+              : undefined,
         },
         include: {
           assignee: {
@@ -101,6 +125,19 @@ export async function POST(request: Request, { params }: Params) {
               name: true,
               email: true,
               image: true,
+            },
+          },
+          labels: {
+            orderBy: { assignedAt: "asc" },
+            include: {
+              label: {
+                select: {
+                  id: true,
+                  boardId: true,
+                  name: true,
+                  color: true,
+                },
+              },
             },
           },
           _count: {
@@ -122,7 +159,10 @@ export async function POST(request: Request, { params }: Params) {
         },
       });
 
-      return created;
+      return {
+        ...created,
+        labels: created.labels.map((tl) => tl.label),
+      };
     });
 
     return NextResponse.json({ task }, { status: 201 });

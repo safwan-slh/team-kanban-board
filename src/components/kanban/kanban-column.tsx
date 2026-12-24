@@ -7,12 +7,14 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
+  AlertTriangle,
   GripVertical,
   Loader2,
   Maximize2,
   MoreHorizontal,
   Pencil,
   Plus,
+  SlidersHorizontal,
   Trash2,
   X,
 } from "lucide-react";
@@ -27,11 +29,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { getBoardColor } from "@/lib/board-colors";
 import { cn } from "@/lib/utils";
 import type { ColumnWithTasks } from "@/types/kanban";
 
 interface KanbanColumnProps {
   column: ColumnWithTasks;
+  totalTaskCount: number;
   canManageColumns: boolean;
   isFiltered: boolean;
   isDragDisabled?: boolean;
@@ -39,11 +43,13 @@ interface KanbanColumnProps {
   onAddTask: (columnId: string, title: string) => Promise<void>;
   onOpenCreateTaskModal: (columnId: string, initialTitle?: string) => void;
   onRenameColumn: (columnId: string, title: string) => Promise<void>;
+  onOpenColumnSettings: (column: ColumnWithTasks) => void;
   onRequestDeleteColumn: (column: ColumnWithTasks) => void;
 }
 
 export function KanbanColumn({
   column,
+  totalTaskCount,
   canManageColumns,
   isFiltered,
   isDragDisabled = isFiltered,
@@ -51,6 +57,7 @@ export function KanbanColumn({
   onAddTask,
   onOpenCreateTaskModal,
   onRenameColumn,
+  onOpenColumnSettings,
   onRequestDeleteColumn,
 }: KanbanColumnProps) {
   const {
@@ -107,15 +114,22 @@ export function KanbanColumn({
     setRenaming(false);
   }
 
+  const colorCfg = getBoardColor(column.color);
+  const hasWipLimit = column.wipLimit !== null;
+  const isOverWip = hasWipLimit && totalTaskCount > (column.wipLimit ?? 0);
+
   return (
     <div
       ref={setNodeRef}
       style={style}
       className={cn(
-        "flex h-full max-h-full w-80 shrink-0 flex-col rounded-xl border border-border/80 bg-muted/35",
+        "flex h-full max-h-full w-80 shrink-0 flex-col overflow-hidden rounded-xl border border-border/80 bg-muted/35 transition-colors",
+        isOverWip && "border-rose-500/50 bg-rose-500/[0.03]",
         isDragging && "opacity-40"
       )}
     >
+      {colorCfg && <div className={cn("h-1 w-full shrink-0", colorCfg.barClass)} />}
+
       {/* Column Header */}
       <div className="flex items-center justify-between gap-2 px-3 py-2.5">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -129,6 +143,12 @@ export function KanbanColumn({
             >
               <GripVertical className="size-3.5" />
             </button>
+          )}
+
+          {colorCfg && !renaming && (
+            <span
+              className={cn("size-2 shrink-0 rounded-full", colorCfg.dotClass)}
+            />
           )}
 
           {renaming ? (
@@ -146,10 +166,25 @@ export function KanbanColumn({
           )}
 
           <Badge
-            variant="secondary"
-            className="h-5 px-1.5 text-[11px] font-normal text-muted-foreground"
+            variant={isOverWip ? "outline" : "secondary"}
+            title={
+              isOverWip
+                ? `WIP limit exceeded (${totalTaskCount}/${column.wipLimit})`
+                : hasWipLimit
+                  ? `WIP limit: ${totalTaskCount}/${column.wipLimit}`
+                  : `${column.tasks.length} tasks`
+            }
+            className={cn(
+              "h-5 gap-1 px-1.5 text-[11px] font-normal",
+              isOverWip
+                ? "border-rose-500/40 bg-rose-500/15 font-medium text-rose-600 dark:text-rose-400"
+                : "text-muted-foreground"
+            )}
           >
-            {column.tasks.length}
+            {isOverWip && <AlertTriangle className="size-3 shrink-0" />}
+            {hasWipLimit
+              ? `${totalTaskCount}/${column.wipLimit}`
+              : column.tasks.length}
           </Badge>
         </div>
 
@@ -167,6 +202,10 @@ export function KanbanColumn({
               <MoreHorizontal className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => onOpenColumnSettings(column)}>
+                <SlidersHorizontal className="mr-2 size-3.5" />
+                Color &amp; WIP Limit
+              </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => {
                   setRenameValue(column.title);

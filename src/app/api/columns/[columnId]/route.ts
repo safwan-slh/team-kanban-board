@@ -20,7 +20,7 @@ export async function PATCH(request: Request, { params }: Params) {
     if (!canManageColumns(role)) {
       throw new ApiError(
         403,
-        "Only workspace owners and admins can rename columns"
+        "Only workspace owners and admins can edit columns"
       );
     }
 
@@ -30,10 +30,14 @@ export async function PATCH(request: Request, { params }: Params) {
     const updated = await prisma.$transaction(async (tx) => {
       const result = await tx.column.update({
         where: { id: columnId },
-        data: { title: parsed.title },
+        data: {
+          title: parsed.title,
+          color: parsed.color,
+          wipLimit: parsed.wipLimit,
+        },
       });
 
-      if (column.title !== parsed.title) {
+      if (parsed.title !== undefined && column.title !== parsed.title) {
         await recordActivity(tx, {
           boardId: board.id,
           actorId: session.user.id,

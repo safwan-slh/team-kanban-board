@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Calendar, Loader2, X } from "lucide-react";
+import { Calendar, Check, Loader2, Tag, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,13 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { TaskPriority } from "@/generated/prisma/enums";
-import type { ColumnWithTasks, WorkspaceMemberItem } from "@/types/kanban";
+import { getLabelColor } from "@/lib/board-colors";
+import { cn } from "@/lib/utils";
+import type {
+  BoardLabelItem,
+  ColumnWithTasks,
+  WorkspaceMemberItem,
+} from "@/types/kanban";
 
 interface CreateTaskDialogProps {
   open: boolean;
@@ -33,6 +39,7 @@ interface CreateTaskDialogProps {
   workspaceId: string;
   columns: ColumnWithTasks[];
   members: WorkspaceMemberItem[];
+  labels: BoardLabelItem[];
   defaultColumnId?: string | null;
   initialTitle?: string;
 }
@@ -44,6 +51,7 @@ export function CreateTaskDialog({
   workspaceId,
   columns,
   members,
+  labels,
   defaultColumnId,
   initialTitle = "",
 }: CreateTaskDialogProps) {
@@ -60,6 +68,7 @@ export function CreateTaskDialog({
   const [priority, setPriority] = useState<TaskPriority>("MEDIUM");
   const [assigneeId, setAssigneeId] = useState<string>("UNASSIGNED");
   const [dueDate, setDueDate] = useState("");
+  const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (open) {
@@ -74,8 +83,17 @@ export function CreateTaskDialog({
       setPriority("MEDIUM");
       setAssigneeId("UNASSIGNED");
       setDueDate("");
+      setSelectedLabelIds([]);
     }
   }, [open, defaultColumnId, initialTitle, columns]);
+
+  function toggleLabel(labelId: string) {
+    setSelectedLabelIds((prev) =>
+      prev.includes(labelId)
+        ? prev.filter((id) => id !== labelId)
+        : [...prev, labelId]
+    );
+  }
 
   const createTaskMutation = useMutation({
     mutationFn: async () => {
@@ -91,6 +109,7 @@ export function CreateTaskDialog({
           dueDate: dueDate
             ? new Date(`${dueDate}T12:00:00.000Z`).toISOString()
             : null,
+          labelIds: selectedLabelIds,
         }),
       });
       const json = await res.json();
@@ -271,6 +290,41 @@ export function CreateTaskDialog({
               </div>
             </div>
           </div>
+
+          {labels.length > 0 && (
+            <div className="space-y-1.5">
+              <Label className="flex items-center gap-1 text-xs text-muted-foreground">
+                <Tag className="size-3" />
+                Labels
+              </Label>
+              <div className="flex flex-wrap gap-1.5">
+                {labels.map((label) => {
+                  const selected = selectedLabelIds.includes(label.id);
+                  const cfg = getLabelColor(label.color);
+                  return (
+                    <button
+                      key={label.id}
+                      type="button"
+                      onClick={() => toggleLabel(label.id)}
+                      aria-pressed={selected}
+                      className={cn(
+                        "inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-xs font-medium transition-all",
+                        selected
+                          ? cn(cfg.badgeClass, "ring-1 ring-foreground/20")
+                          : "border-border bg-background text-muted-foreground hover:bg-muted/60"
+                      )}
+                    >
+                      <span
+                        className={cn("size-1.5 rounded-full", cfg.dotClass)}
+                      />
+                      <span>{label.name}</span>
+                      {selected && <Check className="size-3" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <DialogFooter>
             <Button

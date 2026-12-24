@@ -40,6 +40,8 @@ export async function POST(request: Request, { params }: Params) {
           boardId,
           title: parsed.title,
           position: nextPosition,
+          color: parsed.color ?? null,
+          wipLimit: parsed.wipLimit ?? null,
         },
       });
 

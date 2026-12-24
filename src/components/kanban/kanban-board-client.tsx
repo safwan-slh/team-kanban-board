@@ -23,6 +23,7 @@ import {
   Activity,
   AlertCircle,
   ArrowUpDown,
+  Check,
   FilterX,
   Kanban,
   List,
@@ -31,6 +32,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Tag,
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
@@ -39,8 +41,10 @@ import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { BoardActivitySheet } from "@/components/kanban/board-activity-sheet";
 import { BoardListView } from "@/components/kanban/board-list-view";
+import { ColumnSettingsDialog } from "@/components/kanban/column-settings-dialog";
 import { CreateTaskDialog } from "@/components/kanban/create-task-dialog";
 import { KanbanColumn } from "@/components/kanban/kanban-column";
+import { ManageLabelsDialog } from "@/components/kanban/manage-labels-dialog";
 import { TaskCard } from "@/components/kanban/task-card";
 import { TaskDetailSheet } from "@/components/kanban/task-detail-sheet";
 import {
@@ -53,7 +57,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -80,8 +83,13 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import type { TaskPriority } from "@/generated/prisma/enums";
+import {
+  BOARD_COLOR_LIST,
+  getLabelColor,
+  type BoardColorKey,
+} from "@/lib/board-colors";
 import { isOverdue } from "@/lib/format";
-import { canManageBoards, canManageColumns } from "@/lib/rbac";
+import { canManageBoards, canManageColumns, canManageLabels } from "@/lib/rbac";
 import {
   flattenAndSortTasks,
   sortTasks,
@@ -117,6 +125,7 @@ export function KanbanBoardClient({
   const [priorityFilter, setPriorityFilter] = useState<"ALL" | TaskPriority>(
     "ALL"
   );
+  const [labelFilter, setLabelFilter] = useState<string>("ALL");
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [viewMode, setViewMode] = useState<BoardViewMode>("board");
   const [sortBy, setSortBy] = useState<TaskSortOption>("manual");
@@ -129,8 +138,12 @@ export function KanbanBoardClient({
   );
   const [createTaskInitialTitle, setCreateTaskInitialTitle] = useState("");
   const [activityOpen, setActivityOpen] = useState(false);
+  const [labelsDialogOpen, setLabelsDialogOpen] = useState(false);
   const [addColOpen, setAddColOpen] = useState(false);
   const [newColTitle, setNewColTitle] = useState("");
+  const [newColColor, setNewColColor] = useState<BoardColorKey | null>(null);
+  const [newColWip, setNewColWip] = useState("");
+  const [editingCol, setEditingCol] = useState<ColumnWithTasks | null>(null);
   const [deletingCol, setDeletingCol] = useState<ColumnWithTasks | null>(null);
   const [editBoardOpen, setEditBoardOpen] = useState(false);
   const [editBoardTitle, setEditBoardTitle] = useState("");
@@ -215,11 +228,15 @@ export function KanbanBoardClient({
   });
 
   const addColumnMutation = useMutation({
-    mutationFn: async (title: string) => {
+    mutationFn: async (input: {
+      title: string;
+      color: BoardColorKey | null;
+      wipLimit: number | null;
+    }) => {
       const res = await fetch(`/api/boards/${boardId}/columns`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title }),
+        body: JSON.stringify(input),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Failed to create column");
@@ -228,6 +245,8 @@ export function KanbanBoardClient({
     onSuccess: () => {
       setAddColOpen(false);
       setNewColTitle("");
+      setNewColColor(null);
+      setNewColWip("");
       queryClient.invalidateQueries({ queryKey: ["board", boardId] });
       queryClient.invalidateQueries({ queryKey: ["board-activity", boardId] });
       toast.success("Column added");
@@ -333,6 +352,7 @@ export function KanbanBoardClient({
     search.trim() ||
       assigneeFilter !== "ALL" ||
       priorityFilter !== "ALL" ||
+      labelFilter !== "ALL" ||
       overdueOnly
   );
   const isDragDisabled = isFiltered || sortBy !== "manual";
@@ -363,6 +383,12 @@ export function KanbanBoardClient({
             if (priorityFilter !== "ALL" && task.priority !== priorityFilter) {
               return false;
             }
+            if (
+              labelFilter !== "ALL" &&
+              !task.labels.some((label) => label.id === labelFilter)
+            ) {
+              return false;
+            }
             if (overdueOnly && !isOverdue(task.dueDate)) {
               return false;
             }
@@ -381,6 +407,7 @@ export function KanbanBoardClient({
     search,
     assigneeFilter,
     priorityFilter,
+    labelFilter,
     overdueOnly,
     sortBy,
   ]);
@@ -637,6 +664,7 @@ export function KanbanBoardClient({
 
   const canBoards = canManageBoards(data.currentUserRole);
   const canCols = canManageColumns(data.currentUserRole);
+  const canLabels = canManageLabels(data.currentUserRole);
 
   const selectedAssigneeLabel =
     assigneeFilter === "ALL"
@@ -645,6 +673,11 @@ export function KanbanBoardClient({
         ? "Unassigned"
         : data.members.find((m) => m.userId === assigneeFilter)?.user.name ??
           "Assignee";
+
+  const selectedLabelFilterObj =
+    labelFilter === "ALL"
+      ? null
+      : data.labels.find((l) => l.id === labelFilter) ?? null;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -701,23 +734,20 @@ export function KanbanBoardClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Live Sync Indicator */}
-            <Badge
+
+            <Button
               variant="outline"
-              className="gap-1.5 font-normal text-muted-foreground"
+              size="sm"
+              onClick={() => setLabelsDialogOpen(true)}
             >
-              <span
-                className={cn(
-                  "size-2 rounded-full",
-                  boardQuery.isFetching || moveTaskMutation.isPending
-                    ? "animate-pulse bg-amber-500"
-                    : "bg-emerald-500"
-                )}
-              />
-              {boardQuery.isFetching || moveTaskMutation.isPending
-                ? "Syncing..."
-                : "Live"}
-            </Badge>
+              <Tag className="mr-1.5 size-3.5" />
+              Labels
+              {data.labels.length > 0 && (
+                <span className="ml-1.5 rounded bg-muted px-1 text-[10px] text-muted-foreground">
+                  {data.labels.length}
+                </span>
+              )}
+            </Button>
 
             <Button
               variant="outline"
@@ -812,6 +842,47 @@ export function KanbanBoardClient({
             </SelectContent>
           </Select>
 
+          <Select
+            value={labelFilter}
+            onValueChange={(v) => v && setLabelFilter(v)}
+          >
+            <SelectTrigger size="sm" className="w-36 text-xs">
+              <SelectValue>
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  {selectedLabelFilterObj && (
+                    <span
+                      className={cn(
+                        "size-2 shrink-0 rounded-full",
+                        getLabelColor(selectedLabelFilterObj.color).dotClass
+                      )}
+                    />
+                  )}
+                  <span className="truncate">
+                    {selectedLabelFilterObj
+                      ? selectedLabelFilterObj.name
+                      : "All Labels"}
+                  </span>
+                </span>
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Labels</SelectItem>
+              {data.labels.map((label) => {
+                const cfg = getLabelColor(label.color);
+                return (
+                  <SelectItem key={label.id} value={label.id}>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className={cn("size-2 rounded-full", cfg.dotClass)}
+                      />
+                      {label.name}
+                    </span>
+                  </SelectItem>
+                );
+              })}
+            </SelectContent>
+          </Select>
+
           <Button
             type="button"
             variant={overdueOnly ? "secondary" : "outline"}
@@ -863,6 +934,7 @@ export function KanbanBoardClient({
                 setSearch("");
                 setAssigneeFilter("ALL");
                 setPriorityFilter("ALL");
+                setLabelFilter("ALL");
                 setOverdueOnly(false);
               }}
             >
@@ -941,20 +1013,27 @@ export function KanbanBoardClient({
                 items={displayedColumns.map((c) => `col:${c.id}`)}
                 strategy={horizontalListSortingStrategy}
               >
-                {displayedColumns.map((column) => (
-                  <KanbanColumn
-                    key={column.id}
-                    column={column}
-                    canManageColumns={canCols}
-                    isFiltered={isFiltered}
-                    isDragDisabled={isDragDisabled}
-                    onSelectTask={(taskId) => setSelectedTaskId(taskId)}
-                    onAddTask={handleAddTask}
-                    onOpenCreateTaskModal={openCreateTaskModal}
-                    onRenameColumn={handleRenameColumn}
-                    onRequestDeleteColumn={(col) => setDeletingCol(col)}
-                  />
-                ))}
+                {displayedColumns.map((column) => {
+                  const totalTaskCount =
+                    data.columns.find((c) => c.id === column.id)?.tasks
+                      .length ?? column.tasks.length;
+                  return (
+                    <KanbanColumn
+                      key={column.id}
+                      column={column}
+                      totalTaskCount={totalTaskCount}
+                      canManageColumns={canCols}
+                      isFiltered={isFiltered}
+                      isDragDisabled={isDragDisabled}
+                      onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+                      onAddTask={handleAddTask}
+                      onOpenCreateTaskModal={openCreateTaskModal}
+                      onRenameColumn={handleRenameColumn}
+                      onOpenColumnSettings={(col) => setEditingCol(col)}
+                      onRequestDeleteColumn={(col) => setDeletingCol(col)}
+                    />
+                  );
+                })}
               </SortableContext>
 
               {canCols && (
@@ -997,8 +1076,25 @@ export function KanbanBoardClient({
         workspaceId={workspaceId}
         columns={data.columns}
         members={data.members}
+        labels={data.labels}
         defaultColumnId={createTaskColumnId}
         initialTitle={createTaskInitialTitle}
+      />
+
+      {/* Manage Labels Dialog */}
+      <ManageLabelsDialog
+        open={labelsDialogOpen}
+        onOpenChange={setLabelsDialogOpen}
+        boardId={boardId}
+        labels={data.labels}
+        canManage={canLabels}
+      />
+
+      {/* Column Settings Dialog */}
+      <ColumnSettingsDialog
+        column={editingCol}
+        boardId={boardId}
+        onClose={() => setEditingCol(null)}
       />
 
       {/* Task Detail Sheet */}
@@ -1007,6 +1103,7 @@ export function KanbanBoardClient({
         boardId={boardId}
         columns={data.columns}
         members={data.members}
+        boardLabels={data.labels}
         currentUserId={data.currentUserId}
         currentUserRole={data.currentUserRole}
         onClose={() => setSelectedTaskId(null)}
@@ -1022,7 +1119,7 @@ export function KanbanBoardClient({
 
       {/* Add Column Dialog */}
       <Dialog open={addColOpen} onOpenChange={setAddColOpen}>
-        <DialogContent className="sm:max-w-sm">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Add Column</DialogTitle>
           </DialogHeader>
@@ -1030,7 +1127,22 @@ export function KanbanBoardClient({
             onSubmit={(e) => {
               e.preventDefault();
               if (!newColTitle.trim()) return;
-              addColumnMutation.mutate(newColTitle.trim());
+              let parsedWip: number | null = null;
+              if (newColWip.trim().length > 0) {
+                const n = Number(newColWip.trim());
+                if (!Number.isInteger(n) || n < 1 || n > 999) {
+                  toast.error(
+                    "WIP limit must be a whole number between 1 and 999"
+                  );
+                  return;
+                }
+                parsedWip = n;
+              }
+              addColumnMutation.mutate({
+                title: newColTitle.trim(),
+                color: newColColor,
+                wipLimit: parsedWip,
+              });
             }}
             className="space-y-4"
           >
@@ -1044,6 +1156,59 @@ export function KanbanBoardClient({
                 autoFocus
               />
             </div>
+
+            <div className="space-y-2">
+              <Label>Header Color (Optional)</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setNewColColor(null)}
+                  className={cn(
+                    "flex h-7 items-center rounded-md border px-2 text-xs transition-colors",
+                    newColColor === null
+                      ? "border-foreground bg-muted font-medium"
+                      : "border-border text-muted-foreground hover:bg-muted/50"
+                  )}
+                >
+                  None
+                </button>
+                {BOARD_COLOR_LIST.map((item) => {
+                  const selected = newColColor === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setNewColColor(item.key)}
+                      title={item.label}
+                      aria-label={`Select ${item.label} color`}
+                      aria-pressed={selected}
+                      className={cn(
+                        "flex size-7 items-center justify-center rounded-full transition-transform hover:scale-105",
+                        item.dotClass,
+                        selected &&
+                          "ring-2 ring-foreground ring-offset-2 ring-offset-background"
+                      )}
+                    >
+                      {selected && <Check className="size-3.5 text-white" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="new-col-wip">WIP Limit (Optional)</Label>
+              <Input
+                id="new-col-wip"
+                type="number"
+                min={1}
+                max={999}
+                placeholder="No limit"
+                value={newColWip}
+                onChange={(e) => setNewColWip(e.target.value)}
+              />
+            </div>
+
             <DialogFooter>
               <Button
                 type="button"

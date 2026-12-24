@@ -24,6 +24,7 @@ function makeTask(
     updatedAt: "2026-12-01T00:00:00.000Z",
     assignee: null,
     creator: baseUser,
+    labels: [],
     _count: { comments: 0 },
     ...overrides,
   };
@@ -85,6 +86,8 @@ describe("task-sort", () => {
         boardId: "board-1",
         title: "In Progress",
         position: 1,
+        color: "blue",
+        wipLimit: 3,
         createdAt: "2026-12-01T00:00:00.000Z",
         updatedAt: "2026-12-01T00:00:00.000Z",
         tasks: [
@@ -103,6 +106,8 @@ describe("task-sort", () => {
         boardId: "board-1",
         title: "To Do",
         position: 0,
+        color: null,
+        wipLimit: null,
         createdAt: "2026-12-01T00:00:00.000Z",
         updatedAt: "2026-12-01T00:00:00.000Z",
         tasks: [

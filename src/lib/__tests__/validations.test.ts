@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createColumnSchema, reorderColumnsSchema } from "@/lib/validations/board";
+import {
+  createColumnSchema,
+  createLabelSchema,
+  reorderColumnsSchema,
+  updateColumnSchema,
+  updateLabelSchema,
+} from "@/lib/validations/board";
 import { createCommentSchema } from "@/lib/validations/comment";
 import { changePasswordSchema, updateProfileSchema } from "@/lib/validations/profile";
 import { createTaskSchema, moveTaskSchema } from "@/lib/validations/task";
@@ -36,9 +42,41 @@ describe("Zod Validation Schemas", () => {
     ).toBe(false);
   });
 
-  it("validates columns and column reordering", () => {
+  it("validates columns, WIP limits, labels, and column reordering", () => {
     expect(createColumnSchema.safeParse({ title: "To Do" }).success).toBe(true);
+    expect(
+      createColumnSchema.safeParse({
+        title: "In Progress",
+        color: "blue",
+        wipLimit: 5,
+      }).success
+    ).toBe(true);
+    expect(
+      createColumnSchema.safeParse({
+        title: "In Progress",
+        color: "neon-pink",
+      }).success
+    ).toBe(false);
+    expect(
+      createColumnSchema.safeParse({
+        title: "In Progress",
+        wipLimit: 0,
+      }).success
+    ).toBe(false);
     expect(createColumnSchema.safeParse({ title: "   " }).success).toBe(false);
+
+    expect(updateColumnSchema.safeParse({ wipLimit: 3 }).success).toBe(true);
+    expect(updateColumnSchema.safeParse({ color: null }).success).toBe(true);
+    expect(updateColumnSchema.safeParse({}).success).toBe(false);
+
+    expect(
+      createLabelSchema.safeParse({ name: "Bug", color: "rose" }).success
+    ).toBe(true);
+    expect(
+      createLabelSchema.safeParse({ name: "   ", color: "rose" }).success
+    ).toBe(false);
+    expect(updateLabelSchema.safeParse({ color: "emerald" }).success).toBe(true);
+    expect(updateLabelSchema.safeParse({}).success).toBe(false);
 
     const uuid1 = "550e8400-e29b-41d4-a716-446655440000";
     expect(reorderColumnsSchema.safeParse({ columnIds: [uuid1] }).success).toBe(

@@ -1,6 +1,7 @@
 "use client";
 
 import { AlignLeft, Calendar, MessageSquare, Plus } from "lucide-react";
+import { LabelBadge } from "@/components/kanban/label-badge";
 import { PriorityBadge } from "@/components/kanban/priority-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,6 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { UserAvatar } from "@/components/user-avatar";
+import { getBoardColor } from "@/lib/board-colors";
 import { formatDueDate, isOverdue } from "@/lib/format";
 import type { FlattenedTaskItem } from "@/lib/task-sort";
 import { cn } from "@/lib/utils";
@@ -70,6 +72,8 @@ export function BoardListView({
           <tbody className="divide-y divide-border/70">
             {items.map(({ task, columnId, columnTitle }) => {
               const overdue = isOverdue(task.dueDate);
+              const colObj = columns.find((c) => c.id === columnId);
+              const colColor = getBoardColor(colObj?.color);
               return (
                 <tr
                   key={task.id}
@@ -77,26 +81,35 @@ export function BoardListView({
                   className="group cursor-pointer transition-colors hover:bg-muted/35"
                 >
                   <td className="px-4 py-3">
-                    <div className="flex items-center gap-2.5">
-                      <span className="font-medium text-card-foreground group-hover:text-foreground">
-                        {task.title}
-                      </span>
-                      <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                        {task.description ? (
-                          <span
-                            title="Has description"
-                            className="inline-flex items-center"
-                          >
-                            <AlignLeft className="size-3.5" />
-                          </span>
-                        ) : null}
-                        {task._count.comments > 0 ? (
-                          <span className="inline-flex items-center gap-1">
-                            <MessageSquare className="size-3.5" />
-                            {task._count.comments}
-                          </span>
-                        ) : null}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2.5">
+                        <span className="font-medium text-card-foreground group-hover:text-foreground">
+                          {task.title}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                          {task.description ? (
+                            <span
+                              title="Has description"
+                              className="inline-flex items-center"
+                            >
+                              <AlignLeft className="size-3.5" />
+                            </span>
+                          ) : null}
+                          {task._count.comments > 0 ? (
+                            <span className="inline-flex items-center gap-1">
+                              <MessageSquare className="size-3.5" />
+                              {task._count.comments}
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
+                      {task.labels.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {task.labels.map((label) => (
+                            <LabelBadge key={label.id} label={label} />
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </td>
 
@@ -118,7 +131,17 @@ export function BoardListView({
                         aria-label={`Change status for ${task.title}`}
                       >
                         <SelectValue>
-                          <span className="truncate">{columnTitle}</span>
+                          <span className="inline-flex items-center gap-1.5 truncate">
+                            {colColor && (
+                              <span
+                                className={cn(
+                                  "size-2 shrink-0 rounded-full",
+                                  colColor.dotClass
+                                )}
+                              />
+                            )}
+                            <span className="truncate">{columnTitle}</span>
+                          </span>
                         </SelectValue>
                       </SelectTrigger>
                       <SelectContent>

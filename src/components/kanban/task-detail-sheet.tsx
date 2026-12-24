@@ -4,10 +4,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   Calendar,
+  Check,
   Loader2,
   MessageSquare,
   Pencil,
   Send,
+  Tag,
   Trash2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -47,9 +49,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { UserAvatar } from "@/components/user-avatar";
 import type { TaskPriority, WorkspaceRole } from "@/generated/prisma/enums";
+import { getLabelColor } from "@/lib/board-colors";
 import { formatActivityMessage, formatRelativeTime } from "@/lib/format";
 import { canDeleteTask, canModifyComment } from "@/lib/rbac";
+import { cn } from "@/lib/utils";
 import type {
+  BoardLabelItem,
   ColumnWithTasks,
   TaskDetailPayload,
   WorkspaceMemberItem,
@@ -60,6 +65,7 @@ interface TaskDetailSheetProps {
   boardId: string;
   columns: ColumnWithTasks[];
   members: WorkspaceMemberItem[];
+  boardLabels: BoardLabelItem[];
   currentUserId: string;
   currentUserRole: WorkspaceRole;
   onClose: () => void;
@@ -70,6 +76,7 @@ export function TaskDetailSheet({
   boardId,
   columns,
   members,
+  boardLabels,
   currentUserId,
   currentUserRole,
   onClose,
@@ -119,6 +126,7 @@ export function TaskDetailSheet({
       priority?: TaskPriority;
       assigneeId?: string | null;
       dueDate?: string | null;
+      labelIds?: string[];
     }) => {
       const res = await fetch(`/api/tasks/${taskId}`, {
         method: "PATCH",
@@ -477,6 +485,56 @@ export function TaskDetailSheet({
                     />
                   </div>
                 </div>
+              </div>
+
+              {/* Labels Section */}
+              <div className="space-y-2">
+                <Label className="flex items-center gap-1 text-[11px] uppercase tracking-wider text-muted-foreground">
+                  <Tag className="size-3" />
+                  Labels
+                </Label>
+                {boardLabels.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No board labels yet. Create labels from the board header.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {boardLabels.map((label) => {
+                      const activeIds = task.labels.map((l) => l.id);
+                      const isAttached = activeIds.includes(label.id);
+                      const cfg = getLabelColor(label.color);
+                      return (
+                        <button
+                          key={label.id}
+                          type="button"
+                          disabled={updateTaskMutation.isPending}
+                          aria-pressed={isAttached}
+                          onClick={() => {
+                            const nextIds = isAttached
+                              ? activeIds.filter((id) => id !== label.id)
+                              : [...activeIds, label.id];
+                            updateTaskMutation.mutate({ labelIds: nextIds });
+                          }}
+                          className={cn(
+                            "inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-all",
+                            isAttached
+                              ? cn(cfg.badgeClass, "ring-1 ring-foreground/20")
+                              : "border-border bg-background text-muted-foreground hover:bg-muted/60"
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "size-1.5 rounded-full",
+                              cfg.dotClass
+                            )}
+                          />
+                          <span>{label.name}</span>
+                          {isAttached && <Check className="size-3" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center justify-between text-xs text-muted-foreground">

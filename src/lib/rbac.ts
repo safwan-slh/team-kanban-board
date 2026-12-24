@@ -75,6 +75,10 @@ export function canManageColumns(role: WorkspaceRole): boolean {
   return role === "OWNER" || role === "ADMIN";
 }
 
+export function canManageLabels(role: WorkspaceRole): boolean {
+  return role === "OWNER" || role === "ADMIN";
+}
+
 export function canCreateOrEditTask(role: WorkspaceRole): boolean {
   return role === "OWNER" || role === "ADMIN" || role === "MEMBER";
 }

@@ -3,6 +3,7 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { AlignLeft, Calendar, MessageSquare } from "lucide-react";
+import { LabelBadge } from "@/components/kanban/label-badge";
 import { PriorityBadge } from "@/components/kanban/priority-badge";
 import { UserAvatar } from "@/components/user-avatar";
 import { formatDueDate, isOverdue } from "@/lib/format";
@@ -84,6 +85,14 @@ export function TaskCard({
       <p className="text-sm font-medium leading-snug text-card-foreground">
         {task.title}
       </p>
+
+      {task.labels.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {task.labels.map((label) => (
+            <LabelBadge key={label.id} label={label} />
+          ))}
+        </div>
+      )}
 
       <div className="mt-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 text-xs text-muted-foreground">

@@ -16,6 +16,7 @@ export const createTaskSchema = z.object({
   priority: z.enum(["LOW", "MEDIUM", "HIGH"]).optional(),
   dueDate: z.string().datetime().nullable().optional().or(z.literal("")),
   assigneeId: z.string().min(1).nullable().optional().or(z.literal("")),
+  labelIds: z.array(z.string().uuid("Invalid label ID")).max(20).optional(),
 });
 
 export const updateTaskSchema = z.object({
@@ -34,6 +35,7 @@ export const updateTaskSchema = z.object({
   priority: z.enum(["LOW", "MEDIUM", "HIGH"]).optional(),
   dueDate: z.string().datetime().nullable().optional().or(z.literal("")),
   assigneeId: z.string().min(1).nullable().optional().or(z.literal("")),
+  labelIds: z.array(z.string().uuid("Invalid label ID")).max(20).optional(),
 });
 
 export const moveTaskSchema = z.object({
