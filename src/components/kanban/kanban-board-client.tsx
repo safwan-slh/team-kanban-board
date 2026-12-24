@@ -23,9 +23,15 @@ import {
   Activity,
   AlertCircle,
   ArrowUpDown,
+  BarChart3,
+  CalendarDays,
   Check,
+  Columns3,
+  Command,
   FilterX,
   Kanban,
+  Keyboard,
+  Layers,
   List,
   Loader2,
   MoreHorizontal,
@@ -35,20 +41,25 @@ import {
   SlidersHorizontal,
   Tag,
   Trash2,
+  UserCheck,
   X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { BoardActivitySheet } from "@/components/kanban/board-activity-sheet";
+import { BoardCalendarView } from "@/components/kanban/board-calendar-view";
+import { BoardInsightsDialog } from "@/components/kanban/board-insights-dialog";
 import { BoardListView } from "@/components/kanban/board-list-view";
 import { ColumnSettingsDialog } from "@/components/kanban/column-settings-dialog";
+import { CommandPaletteDialog } from "@/components/kanban/command-palette-dialog";
 import { CreateTaskDialog } from "@/components/kanban/create-task-dialog";
 import { KanbanColumn } from "@/components/kanban/kanban-column";
 import { ManageLabelsDialog } from "@/components/kanban/manage-labels-dialog";
 import { TaskCard } from "@/components/kanban/task-card";
 import { TaskDetailSheet } from "@/components/kanban/task-detail-sheet";
+import type { TaskQuickActions } from "@/components/kanban/task-quick-menu";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -89,18 +100,29 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import type { TaskPriority } from "@/generated/prisma/enums";
+import { resolveDoneColumnIds } from "@/lib/board-analytics";
 import {
   BOARD_COLOR_LIST,
   getLabelColor,
   type BoardColorKey,
 } from "@/lib/board-colors";
 import { isOverdue } from "@/lib/format";
+import {
+  isEditableTarget,
+  resolveBoardShortcut,
+} from "@/lib/keyboard-shortcuts";
 import { canManageBoards, canManageColumns, canManageLabels } from "@/lib/rbac";
 import {
   flattenAndSortTasks,
   sortTasks,
   type BoardViewMode,
+  type ListGroupByOption,
   type TaskSortOption,
 } from "@/lib/task-sort";
 import { cn } from "@/lib/utils";
@@ -125,6 +147,7 @@ export function KanbanBoardClient({
     useState<ColumnWithTasks | null>(null);
   const isDragging = Boolean(activeDragTask || activeDragColumn);
   const snapshotRef = useRef<BoardPayload | undefined>(undefined);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Filters, View & Sort
   const [search, setSearch] = useState("");
@@ -136,6 +159,7 @@ export function KanbanBoardClient({
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [viewMode, setViewMode] = useState<BoardViewMode>("board");
   const [sortBy, setSortBy] = useState<TaskSortOption>("manual");
+  const [listGroupBy, setListGroupBy] = useState<ListGroupByOption>("none");
 
   // Drawers & Dialogs
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -144,7 +168,9 @@ export function KanbanBoardClient({
     null
   );
   const [createTaskInitialTitle, setCreateTaskInitialTitle] = useState("");
+  const [createTaskInitialDueDate, setCreateTaskInitialDueDate] = useState("");
   const [activityOpen, setActivityOpen] = useState(false);
+  const [insightsOpen, setInsightsOpen] = useState(false);
   const [labelsDialogOpen, setLabelsDialogOpen] = useState(false);
   const [addColOpen, setAddColOpen] = useState(false);
   const [newColTitle, setNewColTitle] = useState("");
@@ -152,10 +178,13 @@ export function KanbanBoardClient({
   const [newColWip, setNewColWip] = useState("");
   const [editingCol, setEditingCol] = useState<ColumnWithTasks | null>(null);
   const [deletingCol, setDeletingCol] = useState<ColumnWithTasks | null>(null);
+  const [deletingTask, setDeletingTask] = useState<TaskCardItem | null>(null);
   const [editBoardOpen, setEditBoardOpen] = useState(false);
   const [editBoardTitle, setEditBoardTitle] = useState("");
   const [editBoardDesc, setEditBoardDesc] = useState("");
   const [deleteBoardOpen, setDeleteBoardOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -319,6 +348,128 @@ export function KanbanBoardClient({
     onError: (err: Error) => toast.error(err.message),
   });
 
+  const quickUpdateTaskMutation = useMutation({
+    mutationFn: async (input: {
+      taskId: string;
+      priority?: TaskPriority;
+      assigneeId?: string | null;
+      successMessage: string;
+    }) => {
+      const payload: { priority?: TaskPriority; assigneeId?: string | null } =
+        {};
+      if (input.priority !== undefined) payload.priority = input.priority;
+      if (input.assigneeId !== undefined) payload.assigneeId = input.assigneeId;
+
+      const res = await fetch(`/api/tasks/${input.taskId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to update task");
+      return { json, input };
+    },
+    onMutate: async (input) => {
+      await queryClient.cancelQueries({ queryKey: ["board", boardId] });
+      const previous = queryClient.getQueryData<BoardPayload>([
+        "board",
+        boardId,
+      ]);
+
+      if (previous) {
+        const nextAssigneeUser =
+          input.assigneeId === undefined
+            ? undefined
+            : input.assigneeId === null
+              ? null
+              : previous.members.find((m) => m.userId === input.assigneeId)
+                  ?.user ?? null;
+
+        queryClient.setQueryData<BoardPayload>(["board", boardId], {
+          ...previous,
+          columns: previous.columns.map((col) => ({
+            ...col,
+            tasks: col.tasks.map((task) => {
+              if (task.id !== input.taskId) return task;
+              return {
+                ...task,
+                priority: input.priority ?? task.priority,
+                assigneeId:
+                  input.assigneeId !== undefined
+                    ? input.assigneeId
+                    : task.assigneeId,
+                assignee:
+                  nextAssigneeUser !== undefined
+                    ? nextAssigneeUser
+                    : task.assignee,
+              };
+            }),
+          })),
+        });
+      }
+
+      return { previous };
+    },
+    onSuccess: ({ input }) => {
+      toast.success(input.successMessage);
+    },
+    onError: (err: Error, _input, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(["board", boardId], context.previous);
+      }
+      toast.error(err.message);
+    },
+    onSettled: (_data, _error, input) => {
+      queryClient.invalidateQueries({ queryKey: ["board", boardId] });
+      queryClient.invalidateQueries({ queryKey: ["board-activity", boardId] });
+      queryClient.invalidateQueries({ queryKey: ["task", input.taskId] });
+    },
+  });
+
+  const duplicateTaskMutation = useMutation({
+    mutationFn: async (taskId: string) => {
+      const res = await fetch(`/api/tasks/${taskId}/duplicate`, {
+        method: "POST",
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to duplicate task");
+      return json;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["board", boardId] });
+      queryClient.invalidateQueries({ queryKey: ["board-activity", boardId] });
+      queryClient.invalidateQueries({
+        queryKey: ["workspace-boards", workspaceId],
+      });
+      toast.success("Task duplicated");
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const deleteTaskMutation = useMutation({
+    mutationFn: async (taskId: string) => {
+      const res = await fetch(`/api/tasks/${taskId}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to delete task");
+      return taskId;
+    },
+    onSuccess: (deletedTaskId) => {
+      setDeletingTask(null);
+      if (selectedTaskId === deletedTaskId) {
+        setSelectedTaskId(null);
+      }
+      queryClient.invalidateQueries({ queryKey: ["board", boardId] });
+      queryClient.invalidateQueries({ queryKey: ["board-activity", boardId] });
+      queryClient.invalidateQueries({
+        queryKey: ["workspace-boards", workspaceId],
+      });
+      toast.success("Task deleted");
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
   async function handleAddTask(columnId: string, title: string) {
     const res = await fetch(`/api/boards/${boardId}/tasks`, {
       method: "POST",
@@ -364,11 +515,17 @@ export function KanbanBoardClient({
   );
   const isDragDisabled = isFiltered || sortBy !== "manual";
 
+  const doneColumnIds = useMemo(
+    () => resolveDoneColumnIds(data?.columns ?? []),
+    [data]
+  );
+
   const displayedColumns = useMemo(() => {
     if (!data) return [];
     const queryText = search.trim().toLowerCase();
 
     return data.columns.map((col) => {
+      const colIsDone = doneColumnIds.has(col.id);
       const filteredTasks = isFiltered
         ? col.tasks.filter((task) => {
             if (queryText) {
@@ -396,7 +553,7 @@ export function KanbanBoardClient({
             ) {
               return false;
             }
-            if (overdueOnly && !isOverdue(task.dueDate)) {
+            if (overdueOnly && (colIsDone || !isOverdue(task.dueDate))) {
               return false;
             }
             return true;
@@ -410,6 +567,7 @@ export function KanbanBoardClient({
     });
   }, [
     data,
+    doneColumnIds,
     isFiltered,
     search,
     assigneeFilter,
@@ -424,11 +582,158 @@ export function KanbanBoardClient({
     [displayedColumns, sortBy]
   );
 
-  function openCreateTaskModal(columnId?: string | null, initialTitle = "") {
-    setCreateTaskColumnId(columnId ?? data?.columns[0]?.id ?? null);
-    setCreateTaskInitialTitle(initialTitle);
-    setCreateTaskOpen(true);
-  }
+  const openCreateTaskModal = useCallback(
+    (columnId?: string | null, initialTitle = "", initialDueDate = "") => {
+      setCreateTaskColumnId(columnId ?? data?.columns[0]?.id ?? null);
+      setCreateTaskInitialTitle(initialTitle);
+      setCreateTaskInitialDueDate(initialDueDate);
+      setCreateTaskOpen(true);
+    },
+    [data]
+  );
+
+  const hasOpenOverlay = Boolean(
+    selectedTaskId ||
+      createTaskOpen ||
+      activityOpen ||
+      insightsOpen ||
+      labelsDialogOpen ||
+      addColOpen ||
+      editingCol ||
+      deletingCol ||
+      deletingTask ||
+      editBoardOpen ||
+      deleteBoardOpen ||
+      shortcutsOpen ||
+      commandPaletteOpen
+  );
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      const action = resolveBoardShortcut(event, {
+        isEditable: isEditableTarget(event.target),
+        hasOpenOverlay,
+      });
+      if (!action) return;
+
+      switch (action.type) {
+        case "new-task": {
+          if (!data || data.columns.length === 0) return;
+          event.preventDefault();
+          openCreateTaskModal(data.columns[0]?.id);
+          break;
+        }
+        case "focus-search": {
+          event.preventDefault();
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+          break;
+        }
+        case "set-view": {
+          event.preventDefault();
+          setViewMode(action.view);
+          break;
+        }
+        case "toggle-command-palette": {
+          event.preventDefault();
+          setCommandPaletteOpen((prev) => !prev);
+          break;
+        }
+        case "toggle-shortcuts-help": {
+          event.preventDefault();
+          setShortcutsOpen((prev) => !prev);
+          break;
+        }
+        case "escape": {
+          if (
+            searchInputRef.current &&
+            document.activeElement === searchInputRef.current
+          ) {
+            searchInputRef.current.blur();
+            return;
+          }
+
+          if (event.defaultPrevented || !hasOpenOverlay) return;
+
+          // Let nested popups (dropdowns, selects, popovers) close before dismissing a modal/sheet
+          const hasNestedPopup = Boolean(
+            document.querySelector(
+              '[data-slot="select-content"], [data-slot="dropdown-menu-content"], [data-slot="popover-content"]'
+            )
+          );
+          if (hasNestedPopup) return;
+
+          if (commandPaletteOpen) setCommandPaletteOpen(false);
+          else if (shortcutsOpen) setShortcutsOpen(false);
+          else if (deletingTask) setDeletingTask(null);
+          else if (deletingCol) setDeletingCol(null);
+          else if (deleteBoardOpen) setDeleteBoardOpen(false);
+          else if (editBoardOpen) setEditBoardOpen(false);
+          else if (editingCol) setEditingCol(null);
+          else if (addColOpen) setAddColOpen(false);
+          else if (labelsDialogOpen) setLabelsDialogOpen(false);
+          else if (createTaskOpen) setCreateTaskOpen(false);
+          else if (insightsOpen) setInsightsOpen(false);
+          else if (activityOpen) setActivityOpen(false);
+          else if (selectedTaskId) setSelectedTaskId(null);
+          break;
+        }
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    data,
+    hasOpenOverlay,
+    openCreateTaskModal,
+    commandPaletteOpen,
+    shortcutsOpen,
+    deletingTask,
+    deletingCol,
+    deleteBoardOpen,
+    editBoardOpen,
+    editingCol,
+    addColOpen,
+    labelsDialogOpen,
+    createTaskOpen,
+    insightsOpen,
+    activityOpen,
+    selectedTaskId,
+  ]);
+
+  const quickActions = useMemo<TaskQuickActions>(
+    () => ({
+      onChangePriority: (taskId, priority) => {
+        const label =
+          priority === "HIGH"
+            ? "High"
+            : priority === "MEDIUM"
+              ? "Medium"
+              : "Low";
+        quickUpdateTaskMutation.mutate({
+          taskId,
+          priority,
+          successMessage: `Priority set to ${label}`,
+        });
+      },
+      onAssignToMe: (taskId, assign) => {
+        if (!data) return;
+        quickUpdateTaskMutation.mutate({
+          taskId,
+          assigneeId: assign ? data.currentUserId : null,
+          successMessage: assign ? "Assigned to you" : "Unassigned from task",
+        });
+      },
+      onDuplicateTask: (taskId) => {
+        duplicateTaskMutation.mutate(taskId);
+      },
+      onRequestDeleteTask: (task) => {
+        setDeletingTask(task);
+      },
+    }),
+    [data, quickUpdateTaskMutation, duplicateTaskMutation]
+  );
 
   function handleMoveTaskColumn(taskId: string, targetColumnId: string) {
     if (!data) return;
@@ -681,8 +986,21 @@ export function KanbanBoardClient({
         : data.members.find((m) => m.userId === assigneeFilter)?.user.name ??
           "Assignee";
 
+  const isMyTasksActive = assigneeFilter === data.currentUserId;
+  const myTasksCount = data.columns.reduce(
+    (sum, col) =>
+      sum + col.tasks.filter((t) => t.assigneeId === data.currentUserId).length,
+    0
+  );
+
   const activeFilterCount =
     (assigneeFilter !== "ALL" ? 1 : 0) +
+    (priorityFilter !== "ALL" ? 1 : 0) +
+    (labelFilter !== "ALL" ? 1 : 0) +
+    (overdueOnly ? 1 : 0);
+
+  const popoverFilterCount =
+    (assigneeFilter !== "ALL" && !isMyTasksActive ? 1 : 0) +
     (priorityFilter !== "ALL" ? 1 : 0) +
     (labelFilter !== "ALL" ? 1 : 0) +
     (overdueOnly ? 1 : 0);
@@ -746,71 +1064,204 @@ export function KanbanBoardClient({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Open command palette"
+                    onClick={() => setCommandPaletteOpen(true)}
+                  />
+                }
+              >
+                <Command className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                <span>Command Palette</span>
+                <kbd
+                  data-slot="kbd"
+                  className="rounded bg-background/20 px-1 py-0.5 font-mono text-[10px]"
+                >
+                  ⌘K
+                </kbd>
+              </TooltipContent>
+            </Tooltip>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setLabelsDialogOpen(true)}
-            >
-              <Tag className="mr-1.5 size-3.5" />
-              Labels
-              {data.labels.length > 0 && (
-                <span className="ml-1.5 rounded bg-muted px-1 text-[10px] text-muted-foreground">
-                  {data.labels.length}
-                </span>
-              )}
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label={
+                      data.labels.length > 0
+                        ? `Labels (${data.labels.length})`
+                        : "Labels"
+                    }
+                    onClick={() => setLabelsDialogOpen(true)}
+                  />
+                }
+              >
+                <Tag className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {data.labels.length > 0
+                  ? `Labels (${data.labels.length})`
+                  : "Labels"}
+              </TooltipContent>
+            </Tooltip>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setActivityOpen(true)}
-            >
-              <Activity className="mr-1.5 size-3.5" />
-              Activity
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Board Insights"
+                    onClick={() => setInsightsOpen(true)}
+                  />
+                }
+              >
+                <BarChart3 className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Insights</TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Board Activity"
+                    onClick={() => setActivityOpen(true)}
+                  />
+                }
+              >
+                <Activity className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Activity</TooltipContent>
+            </Tooltip>
 
             {canCols && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setAddColOpen(true)}
-              >
-                <Plus className="mr-1.5 size-3.5" />
-                Add Column
-              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label="Add Column"
+                      onClick={() => setAddColOpen(true)}
+                    />
+                  }
+                >
+                  <Columns3 className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Add Column</TooltipContent>
+              </Tooltip>
             )}
 
-            <Button
-              size="sm"
-              disabled={data.columns.length === 0}
-              onClick={() => openCreateTaskModal(data.columns[0]?.id)}
-            >
-              <Plus className="mr-1.5 size-3.5" />
-              New Task
-            </Button>
+            <div className="mx-0.5 h-5 w-px bg-border" aria-hidden="true" />
+
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="sm"
+                    disabled={data.columns.length === 0}
+                    onClick={() => openCreateTaskModal(data.columns[0]?.id)}
+                  />
+                }
+              >
+                <Plus className="mr-1.5 size-3.5" />
+                New Task
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                <span>New Task</span>
+                <kbd
+                  data-slot="kbd"
+                  className="rounded bg-background/20 px-1 py-0.5 font-mono text-[10px]"
+                >
+                  C
+                </kbd>
+              </TooltipContent>
+            </Tooltip>
           </div>
         </div>
 
-        {/* Search, Filter Popover, Sort & View Switcher */}
+        {/* Search, My Tasks, Filter Popover, Sort & View Switcher */}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
+              ref={searchInputRef}
               placeholder="Search tasks..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="h-8 pl-8 text-xs"
+              className="h-8 pr-7 pl-8 text-xs"
             />
+            {search ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  setSearch("");
+                  searchInputRef.current?.focus();
+                }}
+                className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <X className="size-3" />
+              </button>
+            ) : (
+              <kbd className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border border-border bg-muted px-1 font-mono text-[10px] text-muted-foreground sm:inline-block">
+                /
+              </kbd>
+            )}
           </div>
+
+          <Button
+            type="button"
+            variant={isMyTasksActive ? "secondary" : "outline"}
+            size="sm"
+            aria-pressed={isMyTasksActive}
+            onClick={() =>
+              setAssigneeFilter(isMyTasksActive ? "ALL" : data.currentUserId)
+            }
+            className={cn(
+              "h-8 gap-1.5 text-xs",
+              isMyTasksActive &&
+                "border-foreground/25 bg-foreground text-background hover:bg-foreground/90 hover:text-background"
+            )}
+          >
+            <UserCheck className="size-3.5" />
+            My Tasks
+            {myTasksCount > 0 && (
+              <span
+                className={cn(
+                  "inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-medium",
+                  isMyTasksActive
+                    ? "bg-background/20 text-background"
+                    : "bg-muted text-muted-foreground"
+                )}
+              >
+                {myTasksCount}
+              </span>
+            )}
+          </Button>
 
           <Popover>
             <PopoverTrigger
               render={
                 <Button
                   type="button"
-                  variant={activeFilterCount > 0 ? "secondary" : "outline"}
+                  variant={popoverFilterCount > 0 ? "secondary" : "outline"}
                   size="sm"
                   className="h-8 gap-1.5 text-xs"
                 />
@@ -818,9 +1269,9 @@ export function KanbanBoardClient({
             >
               <SlidersHorizontal className="size-3.5" />
               Filter
-              {activeFilterCount > 0 && (
+              {popoverFilterCount > 0 && (
                 <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-medium text-background">
-                  {activeFilterCount}
+                  {popoverFilterCount}
                 </span>
               )}
             </PopoverTrigger>
@@ -970,65 +1421,194 @@ export function KanbanBoardClient({
             </PopoverContent>
           </Popover>
 
-          <Select
-            value={sortBy}
-            onValueChange={(v) => {
-              if (v === "manual" || v === "priority" || v === "dueDate") {
-                setSortBy(v);
-              }
-            }}
-          >
-            <SelectTrigger
-              size="sm"
-              className="h-8 w-36 text-xs"
-              aria-label="Sort tasks"
+          {viewMode !== "calendar" && (
+            <Select
+              value={sortBy}
+              onValueChange={(v) => {
+                if (v === "manual" || v === "priority" || v === "dueDate") {
+                  setSortBy(v);
+                }
+              }}
             >
-              <ArrowUpDown className="mr-1 size-3 shrink-0 text-muted-foreground" />
-              <SelectValue>
-                <span>
-                  {sortBy === "manual"
-                    ? "Sort: Manual"
-                    : sortBy === "priority"
-                      ? "Sort: Priority"
-                      : "Sort: Due Date"}
-                </span>
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="manual">Manual</SelectItem>
-              <SelectItem value="priority">Priority</SelectItem>
-              <SelectItem value="dueDate">Due Date</SelectItem>
-            </SelectContent>
-          </Select>
+              <SelectTrigger
+                size="sm"
+                className="h-8 w-36 text-xs"
+                aria-label="Sort tasks"
+              >
+                <ArrowUpDown className="mr-1 size-3 shrink-0 text-muted-foreground" />
+                <SelectValue>
+                  <span>
+                    {sortBy === "manual"
+                      ? "Sort: Manual"
+                      : sortBy === "priority"
+                        ? "Sort: Priority"
+                        : "Sort: Due Date"}
+                  </span>
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="manual">Manual</SelectItem>
+                <SelectItem value="priority">Priority</SelectItem>
+                <SelectItem value="dueDate">Due Date</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
 
-          {/* View Switcher */}
-          <div
-            role="group"
-            aria-label="Board view mode"
-            className="ml-auto inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5"
-          >
-            <Button
-              type="button"
-              variant={viewMode === "board" ? "secondary" : "ghost"}
-              size="xs"
-              className="h-6 gap-1 px-2 text-xs"
-              onClick={() => setViewMode("board")}
-              aria-pressed={viewMode === "board"}
+          {viewMode === "list" && (
+            <Select
+              value={listGroupBy}
+              onValueChange={(v) => {
+                if (
+                  v === "none" ||
+                  v === "status" ||
+                  v === "priority" ||
+                  v === "assignee"
+                ) {
+                  setListGroupBy(v);
+                }
+              }}
             >
-              <Kanban className="size-3.5" />
-              Board
-            </Button>
-            <Button
-              type="button"
-              variant={viewMode === "list" ? "secondary" : "ghost"}
-              size="xs"
-              className="h-6 gap-1 px-2 text-xs"
-              onClick={() => setViewMode("list")}
-              aria-pressed={viewMode === "list"}
+              <SelectTrigger
+                size="sm"
+                className="h-8 w-36 text-xs"
+                aria-label="Group tasks by"
+              >
+                <Layers className="mr-1 size-3 shrink-0 text-muted-foreground" />
+                <SelectValue>
+                  <span>
+                    {listGroupBy === "none"
+                      ? "Group: None"
+                      : listGroupBy === "status"
+                        ? "Group: Status"
+                        : listGroupBy === "priority"
+                          ? "Group: Priority"
+                          : "Group: Assignee"}
+                  </span>
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">None</SelectItem>
+                <SelectItem value="status">Status</SelectItem>
+                <SelectItem value="priority">Priority</SelectItem>
+                <SelectItem value="assignee">Assignee</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+
+          {/* View Switcher & Shortcuts Help */}
+          <div className="ml-auto flex items-center gap-1.5">
+            <div
+              role="group"
+              aria-label="Board view mode"
+              className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5"
             >
-              <List className="size-3.5" />
-              List
-            </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant={viewMode === "board" ? "secondary" : "ghost"}
+                      size="xs"
+                      className="h-6 gap-1 px-2 text-xs"
+                      onClick={() => setViewMode("board")}
+                      aria-pressed={viewMode === "board"}
+                    />
+                  }
+                >
+                  <Kanban className="size-3.5" />
+                  Board
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  <span>Board view</span>
+                  <kbd
+                    data-slot="kbd"
+                    className="rounded bg-background/20 px-1 py-0.5 font-mono text-[10px]"
+                  >
+                    1
+                  </kbd>
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant={viewMode === "list" ? "secondary" : "ghost"}
+                      size="xs"
+                      className="h-6 gap-1 px-2 text-xs"
+                      onClick={() => setViewMode("list")}
+                      aria-pressed={viewMode === "list"}
+                    />
+                  }
+                >
+                  <List className="size-3.5" />
+                  List
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  <span>List view</span>
+                  <kbd
+                    data-slot="kbd"
+                    className="rounded bg-background/20 px-1 py-0.5 font-mono text-[10px]"
+                  >
+                    2
+                  </kbd>
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant={viewMode === "calendar" ? "secondary" : "ghost"}
+                      size="xs"
+                      className="h-6 gap-1 px-2 text-xs"
+                      onClick={() => setViewMode("calendar")}
+                      aria-pressed={viewMode === "calendar"}
+                    />
+                  }
+                >
+                  <CalendarDays className="size-3.5" />
+                  Calendar
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  <span>Calendar view</span>
+                  <kbd
+                    data-slot="kbd"
+                    className="rounded bg-background/20 px-1 py-0.5 font-mono text-[10px]"
+                  >
+                    3
+                  </kbd>
+                </TooltipContent>
+              </Tooltip>
+            </div>
+
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    className="size-7 text-muted-foreground hover:text-foreground"
+                    aria-label="Keyboard shortcuts"
+                    onClick={() => setShortcutsOpen(true)}
+                  />
+                }
+              >
+                <Keyboard className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                <span>Keyboard shortcuts</span>
+                <kbd
+                  data-slot="kbd"
+                  className="rounded bg-background/20 px-1 py-0.5 font-mono text-[10px]"
+                >
+                  ?
+                </kbd>
+              </TooltipContent>
+            </Tooltip>
           </div>
         </div>
 
@@ -1115,13 +1695,31 @@ export function KanbanBoardClient({
         )}
       </div>
 
-      {/* Board or List Canvas */}
-      {viewMode === "list" ? (
+      {/* Board, List, or Calendar Canvas */}
+      {viewMode === "calendar" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+          <BoardCalendarView
+            items={listItems}
+            columns={data.columns}
+            doneColumnIds={doneColumnIds}
+            isFiltered={isFiltered}
+            onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+            onCreateTaskForDate={(dateKey) =>
+              openCreateTaskModal(data.columns[0]?.id, "", dateKey)
+            }
+          />
+        </div>
+      ) : viewMode === "list" ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
           <BoardListView
             items={listItems}
             columns={data.columns}
+            doneColumnIds={doneColumnIds}
+            currentUserId={data.currentUserId}
+            currentUserRole={data.currentUserRole}
             isFiltered={isFiltered}
+            groupBy={listGroupBy}
+            quickActions={quickActions}
             onSelectTask={(taskId) => setSelectedTaskId(taskId)}
             onMoveTaskColumn={handleMoveTaskColumn}
             onOpenNewTask={() => openCreateTaskModal(data.columns[0]?.id)}
@@ -1151,9 +1749,13 @@ export function KanbanBoardClient({
                       key={column.id}
                       column={column}
                       totalTaskCount={totalTaskCount}
+                      isDoneColumn={doneColumnIds.has(column.id)}
+                      currentUserId={data.currentUserId}
+                      currentUserRole={data.currentUserRole}
                       canManageColumns={canCols}
                       isFiltered={isFiltered}
                       isDragDisabled={isDragDisabled}
+                      quickActions={quickActions}
                       onSelectTask={(taskId) => setSelectedTaskId(taskId)}
                       onAddTask={handleAddTask}
                       onOpenCreateTaskModal={openCreateTaskModal}
@@ -1181,6 +1783,7 @@ export function KanbanBoardClient({
               {activeDragTask ? (
                 <TaskCard
                   task={activeDragTask}
+                  isDoneColumn={doneColumnIds.has(activeDragTask.columnId)}
                   onSelect={() => {}}
                   isOverlay
                 />
@@ -1208,6 +1811,16 @@ export function KanbanBoardClient({
         labels={data.labels}
         defaultColumnId={createTaskColumnId}
         initialTitle={createTaskInitialTitle}
+        initialDueDate={createTaskInitialDueDate}
+      />
+
+      {/* Board Insights / Analytics Dialog */}
+      <BoardInsightsDialog
+        open={insightsOpen}
+        onOpenChange={setInsightsOpen}
+        boardTitle={data.board.title}
+        columns={data.columns}
+        members={data.members}
       />
 
       {/* Manage Labels Dialog */}
@@ -1438,6 +2051,105 @@ export function KanbanBoardClient({
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Task AlertDialog (from Quick Card Menu) */}
+      <AlertDialog
+        open={Boolean(deletingTask)}
+        onOpenChange={(open) => !open && setDeletingTask(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete task?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete &quot;{deletingTask?.title}&quot; and
+              all of its subtasks and comments.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() =>
+                deletingTask && deleteTaskMutation.mutate(deletingTask.id)
+              }
+            >
+              Delete Task
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Command Palette (⌘K / Ctrl+K) */}
+      <CommandPaletteDialog
+        open={commandPaletteOpen}
+        onOpenChange={setCommandPaletteOpen}
+        workspaceId={workspaceId}
+        currentBoardId={boardId}
+        columns={data.columns}
+        viewMode={viewMode}
+        isMyTasksActive={isMyTasksActive}
+        onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+        onNewTask={() => openCreateTaskModal(data.columns[0]?.id)}
+        onSetViewMode={(mode) => setViewMode(mode)}
+        onToggleMyTasks={() =>
+          setAssigneeFilter(isMyTasksActive ? "ALL" : data.currentUserId)
+        }
+        onOpenActivity={() => setActivityOpen(true)}
+        onOpenInsights={() => setInsightsOpen(true)}
+        onOpenLabels={() => setLabelsDialogOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+      />
+
+      {/* Keyboard Shortcuts Dialog */}
+      <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <Keyboard className="size-4" />
+              Keyboard Shortcuts
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2 py-1 text-xs">
+            {[
+              { keys: ["⌘K", "Ctrl+K"], label: "Open command palette" },
+              { keys: ["C"], label: "Create new task" },
+              { keys: ["/"], label: "Focus search input" },
+              { keys: ["1"], label: "Switch to Board view" },
+              { keys: ["2"], label: "Switch to List view" },
+              { keys: ["3"], label: "Switch to Calendar view" },
+              { keys: ["?"], label: "Toggle shortcuts help" },
+              { keys: ["Esc"], label: "Close modal / blur search" },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="flex items-center justify-between border-b border-border/50 py-1.5 last:border-b-0"
+              >
+                <span className="text-muted-foreground">{item.label}</span>
+                <div className="flex items-center gap-1">
+                  {item.keys.map((k) => (
+                    <kbd
+                      key={k}
+                      className="inline-flex min-w-6 items-center justify-center rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground"
+                    >
+                      {k}
+                    </kbd>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShortcutsOpen(false)}
+            >
+              Close
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

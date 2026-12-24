@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { TaskCard } from "@/components/kanban/task-card";
+import type { TaskQuickActions } from "@/components/kanban/task-quick-menu";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import type { WorkspaceRole } from "@/generated/prisma/enums";
 import { getBoardColor } from "@/lib/board-colors";
 import { cn } from "@/lib/utils";
 import type { ColumnWithTasks } from "@/types/kanban";
@@ -36,9 +38,13 @@ import type { ColumnWithTasks } from "@/types/kanban";
 interface KanbanColumnProps {
   column: ColumnWithTasks;
   totalTaskCount: number;
+  isDoneColumn?: boolean;
+  currentUserId: string;
+  currentUserRole: WorkspaceRole;
   canManageColumns: boolean;
   isFiltered: boolean;
   isDragDisabled?: boolean;
+  quickActions: TaskQuickActions;
   onSelectTask: (taskId: string) => void;
   onAddTask: (columnId: string, title: string) => Promise<void>;
   onOpenCreateTaskModal: (columnId: string, initialTitle?: string) => void;
@@ -50,9 +56,13 @@ interface KanbanColumnProps {
 export function KanbanColumn({
   column,
   totalTaskCount,
+  isDoneColumn = false,
+  currentUserId,
+  currentUserRole,
   canManageColumns,
   isFiltered,
   isDragDisabled = isFiltered,
+  quickActions,
   onSelectTask,
   onAddTask,
   onOpenCreateTaskModal,
@@ -243,7 +253,11 @@ export function KanbanColumn({
                 key={task.id}
                 task={task}
                 disabled={isDragDisabled}
+                isDoneColumn={isDoneColumn}
                 onSelect={onSelectTask}
+                currentUserId={currentUserId}
+                currentUserRole={currentUserRole}
+                quickActions={quickActions}
               />
             ))
           )}

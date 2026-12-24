@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { flattenAndSortTasks, sortTasks } from "@/lib/task-sort";
+import {
+  flattenAndSortTasks,
+  groupFlattenedTasks,
+  sortTasks,
+} from "@/lib/task-sort";
 import type { ColumnWithTasks, TaskCardItem } from "@/types/kanban";
 
 const baseUser = {
@@ -143,5 +147,89 @@ describe("task-sort", () => {
     expect(
       flattenAndSortTasks(columns, "dueDate").map((item) => item.task.id)
     ).toEqual(["b1", "a2", "a1"]);
+  });
+
+  it("groups flattened tasks by status, priority, and assignee", () => {
+    const userB = {
+      id: "user-2",
+      name: "Bianca Chen",
+      email: "bianca@example.com",
+      image: null,
+    };
+
+    const columns: ColumnWithTasks[] = [
+      {
+        id: "col-1",
+        boardId: "board-1",
+        title: "To Do",
+        position: 0,
+        color: "blue",
+        wipLimit: null,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+        tasks: [
+          makeTask({
+            id: "t1",
+            columnId: "col-1",
+            title: "Unassigned low",
+            priority: "LOW",
+            position: 1000,
+            assigneeId: null,
+            assignee: null,
+          }),
+          makeTask({
+            id: "t2",
+            columnId: "col-1",
+            title: "Bianca high",
+            priority: "HIGH",
+            position: 2000,
+            assigneeId: userB.id,
+            assignee: userB,
+          }),
+        ],
+      },
+      {
+        id: "col-2",
+        boardId: "board-1",
+        title: "Done",
+        position: 1,
+        color: "emerald",
+        wipLimit: null,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+        tasks: [
+          makeTask({
+            id: "t3",
+            columnId: "col-2",
+            title: "Alex high",
+            priority: "HIGH",
+            position: 1000,
+            assigneeId: baseUser.id,
+            assignee: baseUser,
+          }),
+        ],
+      },
+    ];
+
+    const flattened = flattenAndSortTasks(columns, "manual");
+
+    const byStatus = groupFlattenedTasks(flattened, "status", columns);
+    expect(byStatus.map((g) => [g.label, g.items.length])).toEqual([
+      ["To Do", 2],
+      ["Done", 1],
+    ]);
+
+    const byPriority = groupFlattenedTasks(flattened, "priority", columns);
+    expect(byPriority.map((g) => [g.priority, g.items.length])).toEqual([
+      ["HIGH", 2],
+      ["LOW", 1],
+    ]);
+
+    const byAssignee = groupFlattenedTasks(flattened, "assignee", columns);
+    expect(byAssignee.map((g) => [g.label, g.items.length])).toEqual([
+      ["Alex Rivera", 1],
+      ["Bianca Chen", 1],
+      ["Unassigned", 1],
+    ]);
   });
 });

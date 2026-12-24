@@ -42,6 +42,7 @@ interface CreateTaskDialogProps {
   labels: BoardLabelItem[];
   defaultColumnId?: string | null;
   initialTitle?: string;
+  initialDueDate?: string;
 }
 
 export function CreateTaskDialog({
@@ -54,6 +55,7 @@ export function CreateTaskDialog({
   labels,
   defaultColumnId,
   initialTitle = "",
+  initialDueDate = "",
 }: CreateTaskDialogProps) {
   const queryClient = useQueryClient();
 
@@ -67,7 +69,7 @@ export function CreateTaskDialog({
   const [columnId, setColumnId] = useState(resolvedDefaultColId);
   const [priority, setPriority] = useState<TaskPriority>("MEDIUM");
   const [assigneeId, setAssigneeId] = useState<string>("UNASSIGNED");
-  const [dueDate, setDueDate] = useState("");
+  const [dueDate, setDueDate] = useState(initialDueDate);
   const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>([]);
 
   useEffect(() => {
@@ -82,10 +84,10 @@ export function CreateTaskDialog({
       );
       setPriority("MEDIUM");
       setAssigneeId("UNASSIGNED");
-      setDueDate("");
+      setDueDate(initialDueDate);
       setSelectedLabelIds([]);
     }
-  }, [open, defaultColumnId, initialTitle, columns]);
+  }, [open, defaultColumnId, initialTitle, initialDueDate, columns]);
 
   function toggleLabel(labelId: string) {
     setSelectedLabelIds((prev) =>

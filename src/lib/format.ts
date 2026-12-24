@@ -71,8 +71,16 @@ export function formatActivityMessage(
       return `deleted column "${String(metadata?.columnTitle ?? "Untitled")}"`;
     case "COLUMN_REORDERED":
       return `reordered board columns`;
-    case "TASK_CREATED":
+    case "TASK_CREATED": {
+      const duplicatedFrom =
+        typeof metadata?.duplicatedFrom === "string" && metadata.duplicatedFrom
+          ? metadata.duplicatedFrom
+          : null;
+      if (duplicatedFrom) {
+        return `duplicated "${duplicatedFrom}" as "${taskTitle}"`;
+      }
       return `created "${taskTitle}" in ${String(metadata?.columnTitle ?? "board")}`;
+    }
     case "TASK_UPDATED": {
       const fields = Array.isArray(metadata?.fields)
         ? (metadata.fields as string[]).join(", ")

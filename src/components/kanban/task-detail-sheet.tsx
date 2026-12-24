@@ -6,6 +6,7 @@ import {
   Calendar,
   Check,
   CheckSquare,
+  Eye,
   Loader2,
   MessageSquare,
   Pencil,
@@ -15,8 +16,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { MarkdownPreview } from "@/components/kanban/markdown-preview";
 import { PriorityBadge } from "@/components/kanban/priority-badge";
 import {
   AlertDialog,
@@ -89,6 +91,10 @@ export function TaskDetailSheet({
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [descriptionMode, setDescriptionMode] = useState<"write" | "preview">(
+    "preview"
+  );
+  const initializedTaskIdRef = useRef<string | null>(null);
   const [newSubtaskTitle, setNewSubtaskTitle] = useState("");
   const [editingSubtaskId, setEditingSubtaskId] = useState<string | null>(null);
   const [editingSubtaskTitle, setEditingSubtaskTitle] = useState("");
@@ -110,10 +116,17 @@ export function TaskDetailSheet({
   const task = taskQuery.data?.task;
 
   useEffect(() => {
-    if (task) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setTitle(task.title);
-      setDescription(task.description ?? "");
+    if (!task) {
+      initializedTaskIdRef.current = null;
+      return;
+    }
+    const isNewTask = initializedTaskIdRef.current !== task.id;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTitle(task.title);
+    setDescription(task.description ?? "");
+    if (isNewTask) {
+      initializedTaskIdRef.current = task.id;
+      setDescriptionMode(task.description?.trim() ? "preview" : "write");
     }
   }, [task]);
 
@@ -394,16 +407,92 @@ export function TaskDetailSheet({
                   className="h-auto border-transparent px-0 text-lg font-semibold shadow-none focus-visible:border-border focus-visible:px-2"
                 />
 
-                <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground">
-                    Description
-                  </Label>
-                  <Textarea
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Add details, acceptance criteria, or links..."
-                    rows={3}
-                  />
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-xs text-muted-foreground">
+                      Description
+                    </Label>
+                    <div
+                      role="group"
+                      aria-label="Description mode"
+                      className="inline-flex items-center rounded-md border border-border bg-muted/40 p-0.5"
+                    >
+                      <Button
+                        type="button"
+                        variant={
+                          descriptionMode === "write" ? "secondary" : "ghost"
+                        }
+                        size="xs"
+                        className="h-5 gap-1 px-2 text-[11px]"
+                        aria-pressed={descriptionMode === "write"}
+                        onClick={() => setDescriptionMode("write")}
+                      >
+                        <Pencil className="size-2.5" />
+                        Edit
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={
+                          descriptionMode === "preview" ? "secondary" : "ghost"
+                        }
+                        size="xs"
+                        className="h-5 gap-1 px-2 text-[11px]"
+                        aria-pressed={descriptionMode === "preview"}
+                        onClick={() => setDescriptionMode("preview")}
+                      >
+                        <Eye className="size-2.5" />
+                        Preview
+                      </Button>
+                    </div>
+                  </div>
+
+                  {descriptionMode === "write" ? (
+                    <div className="space-y-1">
+                      <Textarea
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (
+                            (e.metaKey || e.ctrlKey) &&
+                            e.key === "Enter" &&
+                            description !== (task.description ?? "")
+                          ) {
+                            e.preventDefault();
+                            updateTaskMutation.mutate({
+                              description: description.trim() || null,
+                            });
+                            setDescriptionMode(
+                              description.trim() ? "preview" : "write"
+                            );
+                          }
+                        }}
+                        placeholder="Add details using Markdown (**bold**, - lists, `code`, [links](https://...))..."
+                        rows={5}
+                        className="font-mono text-xs leading-relaxed"
+                      />
+                      <p className="text-[11px] text-muted-foreground">
+                        Markdown supported: **bold**, *italic*, lists, `code`,
+                        ```blocks```, and links.
+                      </p>
+                    </div>
+                  ) : description.trim() ? (
+                    <div
+                      onClick={() => setDescriptionMode("write")}
+                      title="Click to edit description"
+                      className="min-h-[84px] cursor-text rounded-md border border-border/70 bg-muted/20 p-3 transition-colors hover:border-border"
+                    >
+                      <MarkdownPreview content={description} />
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setDescriptionMode("write")}
+                      className="flex min-h-[72px] w-full items-center justify-center rounded-md border border-dashed border-border/80 bg-muted/15 p-3 text-xs text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+                    >
+                      No description yet — click to write Markdown
+                    </button>
+                  )}
+
                   {description !== (task.description ?? "") && (
                     <div className="flex justify-end gap-2">
                       <Button
@@ -418,11 +507,15 @@ export function TaskDetailSheet({
                         type="button"
                         size="xs"
                         disabled={updateTaskMutation.isPending}
-                        onClick={() =>
+                        onClick={() => {
+                          const trimmed = description.trim();
                           updateTaskMutation.mutate({
-                            description: description.trim() || null,
-                          })
-                        }
+                            description: trimmed || null,
+                          });
+                          if (trimmed) {
+                            setDescriptionMode("preview");
+                          }
+                        }}
                       >
                         Save Description
                       </Button>
