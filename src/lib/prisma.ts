@@ -28,7 +28,15 @@ function createPrismaClient() {
   return new PrismaClient({ adapter });
 }
 
-export const prisma = globalForPrisma.prisma ?? createPrismaClient();
+function hasLatestDelegates(client: PrismaClient | undefined): client is PrismaClient {
+  if (!client) return false;
+  const record = client as unknown as Record<string, unknown>;
+  return "label" in record && "taskLabel" in record && "subtask" in record;
+}
+
+export const prisma = hasLatestDelegates(globalForPrisma.prisma)
+  ? globalForPrisma.prisma
+  : createPrismaClient();
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;

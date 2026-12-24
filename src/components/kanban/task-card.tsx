@@ -3,6 +3,7 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { AlignLeft, Calendar, MessageSquare } from "lucide-react";
+import { LabelBadge } from "@/components/kanban/label-badge";
 import { PriorityBadge } from "@/components/kanban/priority-badge";
 import { UserAvatar } from "@/components/user-avatar";
 import { formatDueDate, isOverdue } from "@/lib/format";
@@ -85,6 +86,14 @@ export function TaskCard({
         {task.title}
       </p>
 
+      {task.labels.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {task.labels.map((label) => (
+            <LabelBadge key={label.id} label={label} />
+          ))}
+        </div>
+      )}
+
       <div className="mt-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
           {task.description ? (
@@ -98,6 +107,58 @@ export function TaskCard({
               {task._count.comments}
             </span>
           ) : null}
+          {task.subtaskSummary.total > 0 ? (() => {
+            const { completed, total } = task.subtaskSummary;
+            const ratio = completed / total;
+            const allDone = completed === total;
+            const radius = 6;
+            const circumference = 2 * Math.PI * radius;
+            const dashOffset = circumference * (1 - ratio);
+            return (
+              <span
+                title={`Checklist: ${completed}/${total} completed`}
+                className={cn(
+                  "inline-flex items-center gap-1.5 text-[11px] font-medium",
+                  allDone
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-muted-foreground"
+                )}
+              >
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  aria-hidden="true"
+                  className="shrink-0 -rotate-90"
+                >
+                  <circle
+                    cx="8"
+                    cy="8"
+                    r={radius}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    className="opacity-20"
+                  />
+                  <circle
+                    cx="8"
+                    cy="8"
+                    r={radius}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeDasharray={circumference}
+                    strokeDashoffset={dashOffset}
+                    className="transition-[stroke-dashoffset] duration-300"
+                  />
+                </svg>
+                <span>
+                  {completed}/{total}
+                </span>
+              </span>
+            );
+          })() : null}
         </div>
 
         {task.assignee ? (

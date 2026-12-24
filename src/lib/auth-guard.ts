@@ -257,3 +257,94 @@ export async function requireCommentAccess(commentId: string) {
     role: membership.role,
   };
 }
+
+export async function requireLabelAccess(labelId: string) {
+  const session = await requireSession();
+  const label = await prisma.label.findUnique({
+    where: { id: labelId },
+    include: {
+      board: {
+        select: {
+          id: true,
+          workspaceId: true,
+          title: true,
+        },
+      },
+    },
+  });
+
+  if (!label) {
+    throw new ApiError(404, "Label not found");
+  }
+
+  const membership = await prisma.workspaceMember.findUnique({
+    where: {
+      workspaceId_userId: {
+        workspaceId: label.board.workspaceId,
+        userId: session.user.id,
+      },
+    },
+  });
+
+  if (!membership) {
+    throw new ApiError(403, "You do not have access to this label");
+  }
+
+  return {
+    session,
+    label,
+    board: label.board,
+    membership,
+    role: membership.role,
+  };
+}
+
+export async function requireSubtaskAccess(subtaskId: string) {
+  const session = await requireSession();
+  const subtask = await prisma.subtask.findUnique({
+    where: { id: subtaskId },
+    include: {
+      task: {
+        include: {
+          column: {
+            include: {
+              board: {
+                select: {
+                  id: true,
+                  workspaceId: true,
+                  title: true,
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!subtask) {
+    throw new ApiError(404, "Subtask not found");
+  }
+
+  const membership = await prisma.workspaceMember.findUnique({
+    where: {
+      workspaceId_userId: {
+        workspaceId: subtask.task.column.board.workspaceId,
+        userId: session.user.id,
+      },
+    },
+  });
+
+  if (!membership) {
+    throw new ApiError(403, "You do not have access to this subtask");
+  }
+
+  return {
+    session,
+    subtask,
+    task: subtask.task,
+    board: subtask.task.column.board,
+    membership,
+    role: membership.role,
+  };
+}

@@ -16,7 +16,7 @@ export async function GET(_request: Request, { params }: Params) {
     const { boardId } = await params;
     const { session, board, role } = await requireBoardAccess(boardId);
 
-    const [columns, members] = await Promise.all([
+    const [columns, members, labels] = await Promise.all([
       prisma.column.findMany({
         where: { boardId },
         orderBy: { position: "asc" },
@@ -38,6 +38,24 @@ export async function GET(_request: Request, { params }: Params) {
                   name: true,
                   email: true,
                   image: true,
+                },
+              },
+              labels: {
+                orderBy: { assignedAt: "asc" },
+                include: {
+                  label: {
+                    select: {
+                      id: true,
+                      boardId: true,
+                      name: true,
+                      color: true,
+                    },
+                  },
+                },
+              },
+              subtasks: {
+                select: {
+                  completed: true,
                 },
               },
               _count: {
@@ -63,6 +81,18 @@ export async function GET(_request: Request, { params }: Params) {
           },
         },
       }),
+      prisma.label.findMany({
+        where: { boardId },
+        orderBy: { name: "asc" },
+        select: {
+          id: true,
+          boardId: true,
+          name: true,
+          color: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
     ]);
 
     return NextResponse.json({
@@ -75,7 +105,18 @@ export async function GET(_request: Request, { params }: Params) {
         role: m.role,
         user: m.user,
       })),
-      columns,
+      labels,
+      columns: columns.map((col) => ({
+        ...col,
+        tasks: col.tasks.map(({ subtasks, labels: taskLabels, ...task }) => ({
+          ...task,
+          labels: taskLabels.map((tl) => tl.label),
+          subtaskSummary: {
+            total: subtasks.length,
+            completed: subtasks.filter((s) => s.completed).length,
+          },
+        })),
+      })),
     });
   } catch (error) {
     return handleApiError(error);

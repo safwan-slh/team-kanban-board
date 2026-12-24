@@ -71,6 +71,30 @@ export interface BoardSummary {
   taskCount: number;
 }
 
+export interface BoardLabelItem {
+  id: string;
+  boardId: string;
+  name: string;
+  color: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SubtaskItem {
+  id: string;
+  taskId: string;
+  title: string;
+  completed: boolean;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SubtaskSummary {
+  total: number;
+  completed: number;
+}
+
 export interface TaskCardItem {
   id: string;
   columnId: string;
@@ -85,6 +109,8 @@ export interface TaskCardItem {
   updatedAt: string;
   assignee: UserSummary | null;
   creator: UserSummary;
+  labels: BoardLabelItem[];
+  subtaskSummary: SubtaskSummary;
   _count: {
     comments: number;
   };
@@ -95,6 +121,8 @@ export interface ColumnWithTasks {
   boardId: string;
   title: string;
   position: number;
+  color: string | null;
+  wipLimit: number | null;
   createdAt: string;
   updatedAt: string;
   tasks: TaskCardItem[];
@@ -112,6 +140,7 @@ export interface BoardPayload {
   currentUserId: string;
   currentUserRole: WorkspaceRole;
   members: WorkspaceMemberItem[];
+  labels: BoardLabelItem[];
   columns: ColumnWithTasks[];
 }
 
@@ -159,6 +188,8 @@ export interface TaskDetailPayload {
   };
   assignee: UserSummary | null;
   creator: UserSummary;
+  labels: BoardLabelItem[];
+  subtasks: SubtaskItem[];
   comments: CommentItem[];
   activities: ActivityLogItem[];
 }

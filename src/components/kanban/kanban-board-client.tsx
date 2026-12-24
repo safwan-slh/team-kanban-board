@@ -22,20 +22,31 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   AlertCircle,
+  ArrowUpDown,
+  Check,
   FilterX,
+  Kanban,
+  List,
   Loader2,
   MoreHorizontal,
   Pencil,
   Plus,
   Search,
+  SlidersHorizontal,
+  Tag,
   Trash2,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { BoardActivitySheet } from "@/components/kanban/board-activity-sheet";
+import { BoardListView } from "@/components/kanban/board-list-view";
+import { ColumnSettingsDialog } from "@/components/kanban/column-settings-dialog";
+import { CreateTaskDialog } from "@/components/kanban/create-task-dialog";
 import { KanbanColumn } from "@/components/kanban/kanban-column";
+import { ManageLabelsDialog } from "@/components/kanban/manage-labels-dialog";
 import { TaskCard } from "@/components/kanban/task-card";
 import { TaskDetailSheet } from "@/components/kanban/task-detail-sheet";
 import {
@@ -48,7 +59,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -66,6 +76,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -75,8 +90,19 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import type { TaskPriority } from "@/generated/prisma/enums";
+import {
+  BOARD_COLOR_LIST,
+  getLabelColor,
+  type BoardColorKey,
+} from "@/lib/board-colors";
 import { isOverdue } from "@/lib/format";
-import { canManageBoards, canManageColumns } from "@/lib/rbac";
+import { canManageBoards, canManageColumns, canManageLabels } from "@/lib/rbac";
+import {
+  flattenAndSortTasks,
+  sortTasks,
+  type BoardViewMode,
+  type TaskSortOption,
+} from "@/lib/task-sort";
 import { cn } from "@/lib/utils";
 import type { BoardPayload, ColumnWithTasks, TaskCardItem } from "@/types/kanban";
 
@@ -100,19 +126,31 @@ export function KanbanBoardClient({
   const isDragging = Boolean(activeDragTask || activeDragColumn);
   const snapshotRef = useRef<BoardPayload | undefined>(undefined);
 
-  // Filters
+  // Filters, View & Sort
   const [search, setSearch] = useState("");
   const [assigneeFilter, setAssigneeFilter] = useState<string>("ALL");
   const [priorityFilter, setPriorityFilter] = useState<"ALL" | TaskPriority>(
     "ALL"
   );
+  const [labelFilter, setLabelFilter] = useState<string>("ALL");
   const [overdueOnly, setOverdueOnly] = useState(false);
+  const [viewMode, setViewMode] = useState<BoardViewMode>("board");
+  const [sortBy, setSortBy] = useState<TaskSortOption>("manual");
 
   // Drawers & Dialogs
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [createTaskOpen, setCreateTaskOpen] = useState(false);
+  const [createTaskColumnId, setCreateTaskColumnId] = useState<string | null>(
+    null
+  );
+  const [createTaskInitialTitle, setCreateTaskInitialTitle] = useState("");
   const [activityOpen, setActivityOpen] = useState(false);
+  const [labelsDialogOpen, setLabelsDialogOpen] = useState(false);
   const [addColOpen, setAddColOpen] = useState(false);
   const [newColTitle, setNewColTitle] = useState("");
+  const [newColColor, setNewColColor] = useState<BoardColorKey | null>(null);
+  const [newColWip, setNewColWip] = useState("");
+  const [editingCol, setEditingCol] = useState<ColumnWithTasks | null>(null);
   const [deletingCol, setDeletingCol] = useState<ColumnWithTasks | null>(null);
   const [editBoardOpen, setEditBoardOpen] = useState(false);
   const [editBoardTitle, setEditBoardTitle] = useState("");
@@ -197,11 +235,15 @@ export function KanbanBoardClient({
   });
 
   const addColumnMutation = useMutation({
-    mutationFn: async (title: string) => {
+    mutationFn: async (input: {
+      title: string;
+      color: BoardColorKey | null;
+      wipLimit: number | null;
+    }) => {
       const res = await fetch(`/api/boards/${boardId}/columns`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title }),
+        body: JSON.stringify(input),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Failed to create column");
@@ -210,6 +252,8 @@ export function KanbanBoardClient({
     onSuccess: () => {
       setAddColOpen(false);
       setNewColTitle("");
+      setNewColColor(null);
+      setNewColWip("");
       queryClient.invalidateQueries({ queryKey: ["board", boardId] });
       queryClient.invalidateQueries({ queryKey: ["board-activity", boardId] });
       toast.success("Column added");
@@ -315,44 +359,89 @@ export function KanbanBoardClient({
     search.trim() ||
       assigneeFilter !== "ALL" ||
       priorityFilter !== "ALL" ||
+      labelFilter !== "ALL" ||
       overdueOnly
   );
+  const isDragDisabled = isFiltered || sortBy !== "manual";
 
   const displayedColumns = useMemo(() => {
     if (!data) return [];
-    if (!isFiltered) return data.columns;
-
     const queryText = search.trim().toLowerCase();
 
-    return data.columns.map((col) => ({
-      ...col,
-      tasks: col.tasks.filter((task) => {
-        if (queryText) {
-          const matchesText =
-            task.title.toLowerCase().includes(queryText) ||
-            (task.description ?? "").toLowerCase().includes(queryText);
-          if (!matchesText) return false;
-        }
-        if (assigneeFilter === "UNASSIGNED" && task.assigneeId !== null) {
-          return false;
-        }
-        if (
-          assigneeFilter !== "ALL" &&
-          assigneeFilter !== "UNASSIGNED" &&
-          task.assigneeId !== assigneeFilter
-        ) {
-          return false;
-        }
-        if (priorityFilter !== "ALL" && task.priority !== priorityFilter) {
-          return false;
-        }
-        if (overdueOnly && !isOverdue(task.dueDate)) {
-          return false;
-        }
-        return true;
-      }),
-    }));
-  }, [data, isFiltered, search, assigneeFilter, priorityFilter, overdueOnly]);
+    return data.columns.map((col) => {
+      const filteredTasks = isFiltered
+        ? col.tasks.filter((task) => {
+            if (queryText) {
+              const matchesText =
+                task.title.toLowerCase().includes(queryText) ||
+                (task.description ?? "").toLowerCase().includes(queryText);
+              if (!matchesText) return false;
+            }
+            if (assigneeFilter === "UNASSIGNED" && task.assigneeId !== null) {
+              return false;
+            }
+            if (
+              assigneeFilter !== "ALL" &&
+              assigneeFilter !== "UNASSIGNED" &&
+              task.assigneeId !== assigneeFilter
+            ) {
+              return false;
+            }
+            if (priorityFilter !== "ALL" && task.priority !== priorityFilter) {
+              return false;
+            }
+            if (
+              labelFilter !== "ALL" &&
+              !task.labels.some((label) => label.id === labelFilter)
+            ) {
+              return false;
+            }
+            if (overdueOnly && !isOverdue(task.dueDate)) {
+              return false;
+            }
+            return true;
+          })
+        : col.tasks;
+
+      return {
+        ...col,
+        tasks: sortTasks(filteredTasks, sortBy),
+      };
+    });
+  }, [
+    data,
+    isFiltered,
+    search,
+    assigneeFilter,
+    priorityFilter,
+    labelFilter,
+    overdueOnly,
+    sortBy,
+  ]);
+
+  const listItems = useMemo(
+    () => flattenAndSortTasks(displayedColumns, sortBy),
+    [displayedColumns, sortBy]
+  );
+
+  function openCreateTaskModal(columnId?: string | null, initialTitle = "") {
+    setCreateTaskColumnId(columnId ?? data?.columns[0]?.id ?? null);
+    setCreateTaskInitialTitle(initialTitle);
+    setCreateTaskOpen(true);
+  }
+
+  function handleMoveTaskColumn(taskId: string, targetColumnId: string) {
+    if (!data) return;
+    const targetCol = data.columns.find((c) => c.id === targetColumnId);
+    const lastTask = targetCol?.tasks[targetCol.tasks.length - 1];
+    snapshotRef.current = structuredClone(data);
+    moveTaskMutation.mutate({
+      taskId,
+      targetColumnId,
+      prevPosition: lastTask?.position ?? null,
+      nextPosition: null,
+    });
+  }
 
   function findColumnByDndId(
     columns: ColumnWithTasks[],
@@ -582,6 +671,7 @@ export function KanbanBoardClient({
 
   const canBoards = canManageBoards(data.currentUserRole);
   const canCols = canManageColumns(data.currentUserRole);
+  const canLabels = canManageLabels(data.currentUserRole);
 
   const selectedAssigneeLabel =
     assigneeFilter === "ALL"
@@ -590,6 +680,17 @@ export function KanbanBoardClient({
         ? "Unassigned"
         : data.members.find((m) => m.userId === assigneeFilter)?.user.name ??
           "Assignee";
+
+  const activeFilterCount =
+    (assigneeFilter !== "ALL" ? 1 : 0) +
+    (priorityFilter !== "ALL" ? 1 : 0) +
+    (labelFilter !== "ALL" ? 1 : 0) +
+    (overdueOnly ? 1 : 0);
+
+  const selectedLabelFilterObj =
+    labelFilter === "ALL"
+      ? null
+      : data.labels.find((l) => l.id === labelFilter) ?? null;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -646,23 +747,20 @@ export function KanbanBoardClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Live Sync Indicator */}
-            <Badge
+
+            <Button
               variant="outline"
-              className="gap-1.5 font-normal text-muted-foreground"
+              size="sm"
+              onClick={() => setLabelsDialogOpen(true)}
             >
-              <span
-                className={cn(
-                  "size-2 rounded-full",
-                  boardQuery.isFetching || moveTaskMutation.isPending
-                    ? "animate-pulse bg-amber-500"
-                    : "bg-emerald-500"
-                )}
-              />
-              {boardQuery.isFetching || moveTaskMutation.isPending
-                ? "Syncing..."
-                : "Live"}
-            </Badge>
+              <Tag className="mr-1.5 size-3.5" />
+              Labels
+              {data.labels.length > 0 && (
+                <span className="ml-1.5 rounded bg-muted px-1 text-[10px] text-muted-foreground">
+                  {data.labels.length}
+                </span>
+              )}
+            </Button>
 
             <Button
               variant="outline"
@@ -674,15 +772,28 @@ export function KanbanBoardClient({
             </Button>
 
             {canCols && (
-              <Button size="sm" onClick={() => setAddColOpen(true)}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setAddColOpen(true)}
+              >
                 <Plus className="mr-1.5 size-3.5" />
                 Add Column
               </Button>
             )}
+
+            <Button
+              size="sm"
+              disabled={data.columns.length === 0}
+              onClick={() => openCreateTaskModal(data.columns[0]?.id)}
+            >
+              <Plus className="mr-1.5 size-3.5" />
+              New Task
+            </Button>
           </div>
         </div>
 
-        {/* Search & Filter Bar */}
+        {/* Search, Filter Popover, Sort & View Switcher */}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -694,150 +805,426 @@ export function KanbanBoardClient({
             />
           </div>
 
-          <Select
-            value={assigneeFilter}
-            onValueChange={(v) => v && setAssigneeFilter(v)}
-          >
-            <SelectTrigger size="sm" className="w-40 text-xs">
-              <SelectValue>
-                <span>{selectedAssigneeLabel}</span>
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">All Assignees</SelectItem>
-              <SelectItem value="UNASSIGNED">Unassigned</SelectItem>
-              {data.members.map((m) => (
-                <SelectItem key={m.userId} value={m.userId}>
-                  {m.user.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  type="button"
+                  variant={activeFilterCount > 0 ? "secondary" : "outline"}
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                />
+              }
+            >
+              <SlidersHorizontal className="size-3.5" />
+              Filter
+              {activeFilterCount > 0 && (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-medium text-background">
+                  {activeFilterCount}
+                </span>
+              )}
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-72 space-y-3 p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium">Filter tasks</span>
+                {activeFilterCount > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    className="h-6 px-1.5 text-[11px] text-muted-foreground"
+                    onClick={() => {
+                      setAssigneeFilter("ALL");
+                      setPriorityFilter("ALL");
+                      setLabelFilter("ALL");
+                      setOverdueOnly(false);
+                    }}
+                  >
+                    Reset
+                  </Button>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-muted-foreground">
+                  Assignee
+                </Label>
+                <Select
+                  value={assigneeFilter}
+                  onValueChange={(v) => v && setAssigneeFilter(v)}
+                >
+                  <SelectTrigger size="sm" className="w-full text-xs">
+                    <SelectValue>
+                      <span>{selectedAssigneeLabel}</span>
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All Assignees</SelectItem>
+                    <SelectItem value="UNASSIGNED">Unassigned</SelectItem>
+                    {data.members.map((m) => (
+                      <SelectItem key={m.userId} value={m.userId}>
+                        {m.user.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-muted-foreground">
+                  Priority
+                </Label>
+                <Select
+                  value={priorityFilter}
+                  onValueChange={(v) => {
+                    if (
+                      v === "ALL" ||
+                      v === "HIGH" ||
+                      v === "MEDIUM" ||
+                      v === "LOW"
+                    ) {
+                      setPriorityFilter(v);
+                    }
+                  }}
+                >
+                  <SelectTrigger size="sm" className="w-full text-xs">
+                    <SelectValue>
+                      <span>
+                        {priorityFilter === "ALL"
+                          ? "All Priorities"
+                          : priorityFilter}
+                      </span>
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All Priorities</SelectItem>
+                    <SelectItem value="HIGH">HIGH</SelectItem>
+                    <SelectItem value="MEDIUM">MEDIUM</SelectItem>
+                    <SelectItem value="LOW">LOW</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-muted-foreground">
+                  Label
+                </Label>
+                <Select
+                  value={labelFilter}
+                  onValueChange={(v) => v && setLabelFilter(v)}
+                >
+                  <SelectTrigger size="sm" className="w-full text-xs">
+                    <SelectValue>
+                      <span className="inline-flex items-center gap-1.5 truncate">
+                        {selectedLabelFilterObj && (
+                          <span
+                            className={cn(
+                              "size-2 shrink-0 rounded-full",
+                              getLabelColor(selectedLabelFilterObj.color)
+                                .dotClass
+                            )}
+                          />
+                        )}
+                        <span className="truncate">
+                          {selectedLabelFilterObj
+                            ? selectedLabelFilterObj.name
+                            : "All Labels"}
+                        </span>
+                      </span>
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All Labels</SelectItem>
+                    {data.labels.map((label) => {
+                      const cfg = getLabelColor(label.color);
+                      return (
+                        <SelectItem key={label.id} value={label.id}>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span
+                              className={cn("size-2 rounded-full", cfg.dotClass)}
+                            />
+                            {label.name}
+                          </span>
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-xs text-muted-foreground">
+                  Overdue only
+                </span>
+                <Button
+                  type="button"
+                  variant={overdueOnly ? "default" : "outline"}
+                  size="xs"
+                  className="h-6 px-2 text-[11px]"
+                  aria-pressed={overdueOnly}
+                  onClick={() => setOverdueOnly((v) => !v)}
+                >
+                  {overdueOnly ? "On" : "Off"}
+                </Button>
+              </div>
+            </PopoverContent>
+          </Popover>
 
           <Select
-            value={priorityFilter}
+            value={sortBy}
             onValueChange={(v) => {
-              if (
-                v === "ALL" ||
-                v === "HIGH" ||
-                v === "MEDIUM" ||
-                v === "LOW"
-              ) {
-                setPriorityFilter(v);
+              if (v === "manual" || v === "priority" || v === "dueDate") {
+                setSortBy(v);
               }
             }}
           >
-            <SelectTrigger size="sm" className="w-32 text-xs">
+            <SelectTrigger
+              size="sm"
+              className="h-8 w-36 text-xs"
+              aria-label="Sort tasks"
+            >
+              <ArrowUpDown className="mr-1 size-3 shrink-0 text-muted-foreground" />
               <SelectValue>
                 <span>
-                  {priorityFilter === "ALL"
-                    ? "All Priorities"
-                    : priorityFilter}
+                  {sortBy === "manual"
+                    ? "Sort: Manual"
+                    : sortBy === "priority"
+                      ? "Sort: Priority"
+                      : "Sort: Due Date"}
                 </span>
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="ALL">All Priorities</SelectItem>
-              <SelectItem value="HIGH">HIGH</SelectItem>
-              <SelectItem value="MEDIUM">MEDIUM</SelectItem>
-              <SelectItem value="LOW">LOW</SelectItem>
+              <SelectItem value="manual">Manual</SelectItem>
+              <SelectItem value="priority">Priority</SelectItem>
+              <SelectItem value="dueDate">Due Date</SelectItem>
             </SelectContent>
           </Select>
 
-          <Button
-            type="button"
-            variant={overdueOnly ? "secondary" : "outline"}
-            size="sm"
-            className="h-7 text-xs"
-            onClick={() => setOverdueOnly((v) => !v)}
+          {/* View Switcher */}
+          <div
+            role="group"
+            aria-label="Board view mode"
+            className="ml-auto inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5"
           >
-            Overdue
-          </Button>
+            <Button
+              type="button"
+              variant={viewMode === "board" ? "secondary" : "ghost"}
+              size="xs"
+              className="h-6 gap-1 px-2 text-xs"
+              onClick={() => setViewMode("board")}
+              aria-pressed={viewMode === "board"}
+            >
+              <Kanban className="size-3.5" />
+              Board
+            </Button>
+            <Button
+              type="button"
+              variant={viewMode === "list" ? "secondary" : "ghost"}
+              size="xs"
+              className="h-6 gap-1 px-2 text-xs"
+              onClick={() => setViewMode("list")}
+              aria-pressed={viewMode === "list"}
+            >
+              <List className="size-3.5" />
+              List
+            </Button>
+          </div>
+        </div>
 
-          {isFiltered && (
-            <>
+        {/* Active Filters & DnD Status Row */}
+        {(isFiltered || (viewMode === "board" && isDragDisabled)) && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2">
+            {assigneeFilter !== "ALL" && (
+              <button
+                type="button"
+                onClick={() => setAssigneeFilter("ALL")}
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-border bg-muted/60 px-2 text-[11px] text-foreground transition-colors hover:bg-muted"
+              >
+                <span>{selectedAssigneeLabel}</span>
+                <X className="size-3 text-muted-foreground" />
+              </button>
+            )}
+            {priorityFilter !== "ALL" && (
+              <button
+                type="button"
+                onClick={() => setPriorityFilter("ALL")}
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-border bg-muted/60 px-2 text-[11px] text-foreground transition-colors hover:bg-muted"
+              >
+                <span>Priority: {priorityFilter}</span>
+                <X className="size-3 text-muted-foreground" />
+              </button>
+            )}
+            {selectedLabelFilterObj && (
+              <button
+                type="button"
+                onClick={() => setLabelFilter("ALL")}
+                className="inline-flex h-6 items-center gap-1.5 rounded-md border border-border bg-muted/60 px-2 text-[11px] text-foreground transition-colors hover:bg-muted"
+              >
+                <span
+                  className={cn(
+                    "size-2 rounded-full",
+                    getLabelColor(selectedLabelFilterObj.color).dotClass
+                  )}
+                />
+                <span>{selectedLabelFilterObj.name}</span>
+                <X className="size-3 text-muted-foreground" />
+              </button>
+            )}
+            {overdueOnly && (
+              <button
+                type="button"
+                onClick={() => setOverdueOnly(false)}
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2 text-[11px] text-rose-600 transition-colors hover:bg-rose-500/15 dark:text-rose-400"
+              >
+                <span>Overdue</span>
+                <X className="size-3" />
+              </button>
+            )}
+
+            {isFiltered && (
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
-                className="h-7 text-xs"
+                size="xs"
+                className="h-6 px-1.5 text-[11px] text-muted-foreground"
                 onClick={() => {
                   setSearch("");
                   setAssigneeFilter("ALL");
                   setPriorityFilter("ALL");
+                  setLabelFilter("ALL");
                   setOverdueOnly(false);
                 }}
               >
-                <FilterX className="mr-1 size-3.5" />
-                Clear
+                <FilterX className="mr-1 size-3" />
+                Clear all
               </Button>
-              <span className="text-[11px] text-muted-foreground">
-                Drag-and-drop paused while filters are active
+            )}
+
+            {viewMode === "board" && isDragDisabled && (
+              <span className="ml-auto text-[11px] text-muted-foreground">
+                Drag-and-drop paused while{" "}
+                {isFiltered && sortBy !== "manual"
+                  ? "filters and sorting are active"
+                  : isFiltered
+                    ? "filters are active"
+                    : "sorting is active"}
               </span>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Kanban Columns Canvas */}
-      <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden p-4 sm:p-6">
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCorners}
-          onDragStart={handleDragStart}
-          onDragOver={handleDragOver}
-          onDragEnd={handleDragEnd}
-          onDragCancel={handleDragCancel}
-        >
-          <div className="flex h-full items-start gap-4">
-            <SortableContext
-              items={displayedColumns.map((c) => `col:${c.id}`)}
-              strategy={horizontalListSortingStrategy}
-            >
-              {displayedColumns.map((column) => (
-                <KanbanColumn
-                  key={column.id}
-                  column={column}
-                  canManageColumns={canCols}
-                  isFiltered={isFiltered}
-                  onSelectTask={(taskId) => setSelectedTaskId(taskId)}
-                  onAddTask={handleAddTask}
-                  onRenameColumn={handleRenameColumn}
-                  onRequestDeleteColumn={(col) => setDeletingCol(col)}
-                />
-              ))}
-            </SortableContext>
-
-            {canCols && (
-              <button
-                type="button"
-                onClick={() => setAddColOpen(true)}
-                className="flex h-12 w-72 shrink-0 items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-foreground/30 hover:bg-muted/30 hover:text-foreground"
-              >
-                <Plus className="size-4" />
-                Add Column
-              </button>
             )}
           </div>
-
-          <DragOverlay>
-            {activeDragTask ? (
-              <TaskCard
-                task={activeDragTask}
-                onSelect={() => {}}
-                isOverlay
-              />
-            ) : activeDragColumn ? (
-              <div className="w-80 rounded-xl border border-border bg-card p-3 shadow-lg ring-1 ring-foreground/15">
-                <p className="text-sm font-medium">{activeDragColumn.title}</p>
-                <p className="text-xs text-muted-foreground">
-                  {activeDragColumn.tasks.length} tasks
-                </p>
-              </div>
-            ) : null}
-          </DragOverlay>
-        </DndContext>
+        )}
       </div>
+
+      {/* Board or List Canvas */}
+      {viewMode === "list" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+          <BoardListView
+            items={listItems}
+            columns={data.columns}
+            isFiltered={isFiltered}
+            onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+            onMoveTaskColumn={handleMoveTaskColumn}
+            onOpenNewTask={() => openCreateTaskModal(data.columns[0]?.id)}
+          />
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden p-4 sm:p-6">
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCorners}
+            onDragStart={handleDragStart}
+            onDragOver={handleDragOver}
+            onDragEnd={handleDragEnd}
+            onDragCancel={handleDragCancel}
+          >
+            <div className="flex h-full items-start gap-4">
+              <SortableContext
+                items={displayedColumns.map((c) => `col:${c.id}`)}
+                strategy={horizontalListSortingStrategy}
+              >
+                {displayedColumns.map((column) => {
+                  const totalTaskCount =
+                    data.columns.find((c) => c.id === column.id)?.tasks
+                      .length ?? column.tasks.length;
+                  return (
+                    <KanbanColumn
+                      key={column.id}
+                      column={column}
+                      totalTaskCount={totalTaskCount}
+                      canManageColumns={canCols}
+                      isFiltered={isFiltered}
+                      isDragDisabled={isDragDisabled}
+                      onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+                      onAddTask={handleAddTask}
+                      onOpenCreateTaskModal={openCreateTaskModal}
+                      onRenameColumn={handleRenameColumn}
+                      onOpenColumnSettings={(col) => setEditingCol(col)}
+                      onRequestDeleteColumn={(col) => setDeletingCol(col)}
+                    />
+                  );
+                })}
+              </SortableContext>
+
+              {canCols && (
+                <button
+                  type="button"
+                  onClick={() => setAddColOpen(true)}
+                  className="flex h-12 w-72 shrink-0 items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-foreground/30 hover:bg-muted/30 hover:text-foreground"
+                >
+                  <Plus className="size-4" />
+                  Add Column
+                </button>
+              )}
+            </div>
+
+            <DragOverlay>
+              {activeDragTask ? (
+                <TaskCard
+                  task={activeDragTask}
+                  onSelect={() => {}}
+                  isOverlay
+                />
+              ) : activeDragColumn ? (
+                <div className="w-80 rounded-xl border border-border bg-card p-3 shadow-lg ring-1 ring-foreground/15">
+                  <p className="text-sm font-medium">{activeDragColumn.title}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {activeDragColumn.tasks.length} tasks
+                  </p>
+                </div>
+              ) : null}
+            </DragOverlay>
+          </DndContext>
+        </div>
+      )}
+
+      {/* Full Create Task Dialog */}
+      <CreateTaskDialog
+        open={createTaskOpen}
+        onOpenChange={setCreateTaskOpen}
+        boardId={boardId}
+        workspaceId={workspaceId}
+        columns={data.columns}
+        members={data.members}
+        labels={data.labels}
+        defaultColumnId={createTaskColumnId}
+        initialTitle={createTaskInitialTitle}
+      />
+
+      {/* Manage Labels Dialog */}
+      <ManageLabelsDialog
+        open={labelsDialogOpen}
+        onOpenChange={setLabelsDialogOpen}
+        boardId={boardId}
+        labels={data.labels}
+        canManage={canLabels}
+      />
+
+      {/* Column Settings Dialog */}
+      <ColumnSettingsDialog
+        column={editingCol}
+        boardId={boardId}
+        onClose={() => setEditingCol(null)}
+      />
 
       {/* Task Detail Sheet */}
       <TaskDetailSheet
@@ -845,6 +1232,7 @@ export function KanbanBoardClient({
         boardId={boardId}
         columns={data.columns}
         members={data.members}
+        boardLabels={data.labels}
         currentUserId={data.currentUserId}
         currentUserRole={data.currentUserRole}
         onClose={() => setSelectedTaskId(null)}
@@ -860,7 +1248,7 @@ export function KanbanBoardClient({
 
       {/* Add Column Dialog */}
       <Dialog open={addColOpen} onOpenChange={setAddColOpen}>
-        <DialogContent className="sm:max-w-sm">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Add Column</DialogTitle>
           </DialogHeader>
@@ -868,7 +1256,22 @@ export function KanbanBoardClient({
             onSubmit={(e) => {
               e.preventDefault();
               if (!newColTitle.trim()) return;
-              addColumnMutation.mutate(newColTitle.trim());
+              let parsedWip: number | null = null;
+              if (newColWip.trim().length > 0) {
+                const n = Number(newColWip.trim());
+                if (!Number.isInteger(n) || n < 1 || n > 999) {
+                  toast.error(
+                    "WIP limit must be a whole number between 1 and 999"
+                  );
+                  return;
+                }
+                parsedWip = n;
+              }
+              addColumnMutation.mutate({
+                title: newColTitle.trim(),
+                color: newColColor,
+                wipLimit: parsedWip,
+              });
             }}
             className="space-y-4"
           >
@@ -882,6 +1285,59 @@ export function KanbanBoardClient({
                 autoFocus
               />
             </div>
+
+            <div className="space-y-2">
+              <Label>Header Color (Optional)</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setNewColColor(null)}
+                  className={cn(
+                    "flex h-7 items-center rounded-md border px-2 text-xs transition-colors",
+                    newColColor === null
+                      ? "border-foreground bg-muted font-medium"
+                      : "border-border text-muted-foreground hover:bg-muted/50"
+                  )}
+                >
+                  None
+                </button>
+                {BOARD_COLOR_LIST.map((item) => {
+                  const selected = newColColor === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setNewColColor(item.key)}
+                      title={item.label}
+                      aria-label={`Select ${item.label} color`}
+                      aria-pressed={selected}
+                      className={cn(
+                        "flex size-7 items-center justify-center rounded-full transition-transform hover:scale-105",
+                        item.dotClass,
+                        selected &&
+                          "ring-2 ring-foreground ring-offset-2 ring-offset-background"
+                      )}
+                    >
+                      {selected && <Check className="size-3.5 text-white" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="new-col-wip">WIP Limit (Optional)</Label>
+              <Input
+                id="new-col-wip"
+                type="number"
+                min={1}
+                max={999}
+                placeholder="No limit"
+                value={newColWip}
+                onChange={(e) => setNewColWip(e.target.value)}
+              />
+            </div>
+
             <DialogFooter>
               <Button
                 type="button"

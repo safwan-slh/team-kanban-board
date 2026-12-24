@@ -42,6 +42,22 @@ export async function GET(_request: Request, { params }: Params) {
             image: true,
           },
         },
+        labels: {
+          orderBy: { assignedAt: "asc" },
+          include: {
+            label: {
+              select: {
+                id: true,
+                boardId: true,
+                name: true,
+                color: true,
+              },
+            },
+          },
+        },
+        subtasks: {
+          orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+        },
         comments: {
           orderBy: { createdAt: "asc" },
           include: {
@@ -76,7 +92,12 @@ export async function GET(_request: Request, { params }: Params) {
       throw new ApiError(404, "Task not found");
     }
 
-    return NextResponse.json({ task });
+    return NextResponse.json({
+      task: {
+        ...task,
+        labels: task.labels.map((tl) => tl.label),
+      },
+    });
   } catch (error) {
     return handleApiError(error);
   }
@@ -120,6 +141,25 @@ export async function PATCH(request: Request, { params }: Params) {
       }
     }
 
+    const nextLabelIds =
+      parsed.labelIds !== undefined
+        ? Array.from(new Set(parsed.labelIds))
+        : undefined;
+
+    if (nextLabelIds && nextLabelIds.length > 0) {
+      const validLabels = await prisma.label.findMany({
+        where: {
+          boardId: board.id,
+          id: { in: nextLabelIds },
+        },
+        select: { id: true },
+      });
+
+      if (validLabels.length !== nextLabelIds.length) {
+        throw new ApiError(400, "One or more labels do not belong to this board");
+      }
+    }
+
     const changedFields: string[] = [];
     if (parsed.title !== undefined && parsed.title !== task.title) {
       changedFields.push("title");
@@ -146,6 +186,19 @@ export async function PATCH(request: Request, { params }: Params) {
     if (nextAssigneeId !== undefined && nextAssigneeId !== task.assigneeId) {
       changedFields.push("assignee");
     }
+    if (nextLabelIds !== undefined) {
+      const existingTaskLabels = await prisma.taskLabel.findMany({
+        where: { taskId },
+        select: { labelId: true },
+      });
+      const prevSet = new Set(existingTaskLabels.map((tl) => tl.labelId));
+      const sameLength = prevSet.size === nextLabelIds.length;
+      const sameItems =
+        sameLength && nextLabelIds.every((id) => prevSet.has(id));
+      if (!sameItems) {
+        changedFields.push("labels");
+      }
+    }
 
     const updated = await prisma.$transaction(async (tx) => {
       const result = await tx.task.update({
@@ -166,6 +219,13 @@ export async function PATCH(request: Request, { params }: Params) {
                 : null
               : undefined,
           assigneeId: nextAssigneeId,
+          labels:
+            nextLabelIds !== undefined
+              ? {
+                  deleteMany: {},
+                  create: nextLabelIds.map((labelId) => ({ labelId })),
+                }
+              : undefined,
         },
         include: {
           assignee: {
@@ -182,6 +242,19 @@ export async function PATCH(request: Request, { params }: Params) {
               name: true,
               email: true,
               image: true,
+            },
+          },
+          labels: {
+            orderBy: { assignedAt: "asc" },
+            include: {
+              label: {
+                select: {
+                  id: true,
+                  boardId: true,
+                  name: true,
+                  color: true,
+                },
+              },
             },
           },
           _count: {
@@ -205,7 +278,10 @@ export async function PATCH(request: Request, { params }: Params) {
         });
       }
 
-      return result;
+      return {
+        ...result,
+        labels: result.labels.map((tl) => tl.label),
+      };
     });
 
     return NextResponse.json({ task: updated });

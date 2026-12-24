@@ -4,11 +4,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   Calendar,
+  Check,
+  CheckSquare,
   Loader2,
   MessageSquare,
   Pencil,
+  Plus,
   Send,
+  Tag,
   Trash2,
+  X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -47,9 +52,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { UserAvatar } from "@/components/user-avatar";
 import type { TaskPriority, WorkspaceRole } from "@/generated/prisma/enums";
+import { getLabelColor } from "@/lib/board-colors";
 import { formatActivityMessage, formatRelativeTime } from "@/lib/format";
 import { canDeleteTask, canModifyComment } from "@/lib/rbac";
+import { cn } from "@/lib/utils";
 import type {
+  BoardLabelItem,
   ColumnWithTasks,
   TaskDetailPayload,
   WorkspaceMemberItem,
@@ -60,6 +68,7 @@ interface TaskDetailSheetProps {
   boardId: string;
   columns: ColumnWithTasks[];
   members: WorkspaceMemberItem[];
+  boardLabels: BoardLabelItem[];
   currentUserId: string;
   currentUserRole: WorkspaceRole;
   onClose: () => void;
@@ -70,6 +79,7 @@ export function TaskDetailSheet({
   boardId,
   columns,
   members,
+  boardLabels,
   currentUserId,
   currentUserRole,
   onClose,
@@ -79,6 +89,9 @@ export function TaskDetailSheet({
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [newSubtaskTitle, setNewSubtaskTitle] = useState("");
+  const [editingSubtaskId, setEditingSubtaskId] = useState<string | null>(null);
+  const [editingSubtaskTitle, setEditingSubtaskTitle] = useState("");
   const [commentText, setCommentText] = useState("");
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingCommentContent, setEditingCommentContent] = useState("");
@@ -119,6 +132,7 @@ export function TaskDetailSheet({
       priority?: TaskPriority;
       assigneeId?: string | null;
       dueDate?: string | null;
+      labelIds?: string[];
     }) => {
       const res = await fetch(`/api/tasks/${taskId}`, {
         method: "PATCH",
@@ -228,6 +242,65 @@ export function TaskDetailSheet({
     onSuccess: () => {
       invalidateBoardAndTask();
       toast.success("Comment deleted");
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const addSubtaskMutation = useMutation({
+    mutationFn: async (subtaskTitle: string) => {
+      const res = await fetch(`/api/tasks/${taskId}/subtasks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: subtaskTitle }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to add subtask");
+      return json;
+    },
+    onSuccess: () => {
+      setNewSubtaskTitle("");
+      invalidateBoardAndTask();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const updateSubtaskMutation = useMutation({
+    mutationFn: async (input: {
+      subtaskId: string;
+      title?: string;
+      completed?: boolean;
+    }) => {
+      const res = await fetch(`/api/subtasks/${input.subtaskId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: input.title,
+          completed: input.completed,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to update subtask");
+      return json;
+    },
+    onSuccess: () => {
+      setEditingSubtaskId(null);
+      setEditingSubtaskTitle("");
+      invalidateBoardAndTask();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const deleteSubtaskMutation = useMutation({
+    mutationFn: async (subtaskId: string) => {
+      const res = await fetch(`/api/subtasks/${subtaskId}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to delete subtask");
+      return json;
+    },
+    onSuccess: () => {
+      invalidateBoardAndTask();
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -478,6 +551,262 @@ export function TaskDetailSheet({
                   </div>
                 </div>
               </div>
+
+              {/* Labels Section */}
+              <div className="space-y-2">
+                <Label className="flex items-center gap-1 text-[11px] uppercase tracking-wider text-muted-foreground">
+                  <Tag className="size-3" />
+                  Labels
+                </Label>
+                {boardLabels.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No board labels yet. Create labels from the board header.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {boardLabels.map((label) => {
+                      const activeIds = task.labels.map((l) => l.id);
+                      const isAttached = activeIds.includes(label.id);
+                      const cfg = getLabelColor(label.color);
+                      return (
+                        <button
+                          key={label.id}
+                          type="button"
+                          disabled={updateTaskMutation.isPending}
+                          aria-pressed={isAttached}
+                          onClick={() => {
+                            const nextIds = isAttached
+                              ? activeIds.filter((id) => id !== label.id)
+                              : [...activeIds, label.id];
+                            updateTaskMutation.mutate({ labelIds: nextIds });
+                          }}
+                          className={cn(
+                            "inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-all",
+                            isAttached
+                              ? cn(cfg.badgeClass, "ring-1 ring-foreground/20")
+                              : "border-border bg-background text-muted-foreground hover:bg-muted/60"
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "size-1.5 rounded-full",
+                              cfg.dotClass
+                            )}
+                          />
+                          <span>{label.name}</span>
+                          {isAttached && <Check className="size-3" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Checklist / Subtasks Section */}
+              {(() => {
+                const totalSubtasks = task.subtasks.length;
+                const completedSubtasks = task.subtasks.filter(
+                  (s) => s.completed
+                ).length;
+                const progressPct =
+                  totalSubtasks > 0
+                    ? Math.round((completedSubtasks / totalSubtasks) * 100)
+                    : 0;
+                const allDone =
+                  totalSubtasks > 0 && completedSubtasks === totalSubtasks;
+
+                return (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-muted-foreground">
+                        <CheckSquare className="size-3" />
+                        Checklist
+                      </Label>
+                      {totalSubtasks > 0 && (
+                        <span
+                          className={cn(
+                            "text-[11px] font-medium",
+                            allDone
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : "text-muted-foreground"
+                          )}
+                        >
+                          {completedSubtasks}/{totalSubtasks} · {progressPct}%
+                        </span>
+                      )}
+                    </div>
+
+                    {totalSubtasks > 0 && (
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                        <div
+                          className={cn(
+                            "h-full rounded-full transition-all duration-300",
+                            allDone ? "bg-emerald-500" : "bg-foreground/75"
+                          )}
+                          style={{ width: `${progressPct}%` }}
+                        />
+                      </div>
+                    )}
+
+                    {totalSubtasks > 0 && (
+                      <div className="space-y-1.5">
+                        {task.subtasks.map((subtask) => {
+                          const isEditing = editingSubtaskId === subtask.id;
+                          return (
+                            <div
+                              key={subtask.id}
+                              className="group flex items-center gap-2 rounded-md border border-border/60 bg-card px-2.5 py-1.5 transition-colors hover:border-border"
+                            >
+                              <button
+                                type="button"
+                                role="checkbox"
+                                aria-checked={subtask.completed}
+                                aria-label={`Mark "${subtask.title}" as ${subtask.completed ? "incomplete" : "complete"}`}
+                                disabled={updateSubtaskMutation.isPending}
+                                onClick={() =>
+                                  updateSubtaskMutation.mutate({
+                                    subtaskId: subtask.id,
+                                    completed: !subtask.completed,
+                                  })
+                                }
+                                className={cn(
+                                  "flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
+                                  subtask.completed
+                                    ? "border-emerald-500 bg-emerald-500 text-white"
+                                    : "border-muted-foreground/40 bg-background hover:border-foreground"
+                                )}
+                              >
+                                {subtask.completed && (
+                                  <Check className="size-3 stroke-[2.5]" />
+                                )}
+                              </button>
+
+                              {isEditing ? (
+                                <form
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    const trimmed = editingSubtaskTitle.trim();
+                                    if (!trimmed) return;
+                                    updateSubtaskMutation.mutate({
+                                      subtaskId: subtask.id,
+                                      title: trimmed,
+                                    });
+                                  }}
+                                  className="flex flex-1 items-center gap-1"
+                                >
+                                  <Input
+                                    value={editingSubtaskTitle}
+                                    onChange={(e) =>
+                                      setEditingSubtaskTitle(e.target.value)
+                                    }
+                                    maxLength={200}
+                                    className="h-6 px-1.5 text-xs"
+                                    autoFocus
+                                  />
+                                  <Button
+                                    type="submit"
+                                    size="xs"
+                                    disabled={
+                                      updateSubtaskMutation.isPending ||
+                                      !editingSubtaskTitle.trim()
+                                    }
+                                  >
+                                    Save
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="icon-xs"
+                                    variant="ghost"
+                                    onClick={() => setEditingSubtaskId(null)}
+                                  >
+                                    <X className="size-3" />
+                                  </Button>
+                                </form>
+                              ) : (
+                                <>
+                                  <span
+                                    onDoubleClick={() => {
+                                      setEditingSubtaskId(subtask.id);
+                                      setEditingSubtaskTitle(subtask.title);
+                                    }}
+                                    className={cn(
+                                      "flex-1 text-sm leading-snug",
+                                      subtask.completed &&
+                                        "text-muted-foreground line-through"
+                                    )}
+                                  >
+                                    {subtask.title}
+                                  </span>
+                                  <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                                    <button
+                                      type="button"
+                                      aria-label={`Edit "${subtask.title}"`}
+                                      onClick={() => {
+                                        setEditingSubtaskId(subtask.id);
+                                        setEditingSubtaskTitle(subtask.title);
+                                      }}
+                                      className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                    >
+                                      <Pencil className="size-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label={`Delete "${subtask.title}"`}
+                                      disabled={deleteSubtaskMutation.isPending}
+                                      onClick={() =>
+                                        deleteSubtaskMutation.mutate(subtask.id)
+                                      }
+                                      className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-destructive"
+                                    >
+                                      <Trash2 className="size-3" />
+                                    </button>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const trimmed = newSubtaskTitle.trim();
+                        if (!trimmed) return;
+                        addSubtaskMutation.mutate(trimmed);
+                      }}
+                      className="flex items-center gap-2"
+                    >
+                      <Input
+                        placeholder="Add a subtask..."
+                        value={newSubtaskTitle}
+                        onChange={(e) => setNewSubtaskTitle(e.target.value)}
+                        maxLength={200}
+                        disabled={addSubtaskMutation.isPending}
+                        className="h-8 text-xs"
+                      />
+                      <Button
+                        type="submit"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 shrink-0 text-xs"
+                        disabled={
+                          addSubtaskMutation.isPending ||
+                          !newSubtaskTitle.trim()
+                        }
+                      >
+                        {addSubtaskMutation.isPending ? (
+                          <Loader2 className="mr-1 size-3 animate-spin" />
+                        ) : (
+                          <Plus className="mr-1 size-3" />
+                        )}
+                        Add
+                      </Button>
+                    </form>
+                  </div>
+                );
+              })()}
 
               <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <span>Created by {task.creator.name}</span>
