@@ -110,7 +110,7 @@ describe("notification-utils", () => {
     expect(truncateNotificationBody("   ")).toBeNull();
   });
 
-  it("builds task deep-link hrefs with board fallback", () => {
+  it("builds task and invitation deep-link hrefs with fallbacks", () => {
     expect(
       getNotificationHref({
         workspaceId: "ws1",
@@ -132,5 +132,31 @@ describe("notification-utils", () => {
         taskId: null,
       })
     ).toBe("/workspaces/ws1");
+    expect(
+      getNotificationHref({
+        workspaceId: "ws1",
+        boardId: null,
+        taskId: null,
+        type: "WORKSPACE_INVITE",
+        invitationToken: "tok123",
+        invitationStatus: "PENDING",
+      })
+    ).toBe("/invite/tok123");
+    expect(
+      getNotificationHref({
+        workspaceId: "ws1",
+        boardId: null,
+        taskId: null,
+        type: "WORKSPACE_INVITE_ACCEPTED",
+      })
+    ).toBe("/workspaces/ws1/members");
+    expect(
+      getNotificationHref({
+        workspaceId: "ws1",
+        boardId: null,
+        taskId: null,
+        type: "WORKSPACE_INVITE_DECLINED",
+      })
+    ).toBe("/workspaces/ws1/members");
   });
 });

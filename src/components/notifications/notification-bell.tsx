@@ -7,8 +7,12 @@ import {
   Check,
   CheckCheck,
   Inbox,
+  Loader2,
+  Mail,
   MessageSquare,
+  UserCheck,
   UserPlus,
+  UserX,
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -46,6 +50,24 @@ function NotificationTypeBadge({ type }: { type: NotificationType }) {
       return (
         <span className="flex size-4 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
           <UserPlus className="size-2.5" />
+        </span>
+      );
+    case "WORKSPACE_INVITE":
+      return (
+        <span className="flex size-4 items-center justify-center rounded-full bg-violet-500/15 text-violet-600 dark:text-violet-400">
+          <Mail className="size-2.5" />
+        </span>
+      );
+    case "WORKSPACE_INVITE_ACCEPTED":
+      return (
+        <span className="flex size-4 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+          <UserCheck className="size-2.5" />
+        </span>
+      );
+    case "WORKSPACE_INVITE_DECLINED":
+      return (
+        <span className="flex size-4 items-center justify-center rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400">
+          <UserX className="size-2.5" />
         </span>
       );
     case "TASK_COMMENTED":
@@ -200,6 +222,56 @@ export function NotificationBell() {
     },
   });
 
+  const [respondingInviteId, setRespondingInviteId] = useState<string | null>(
+    null
+  );
+
+  const respondInviteMutation = useMutation({
+    mutationFn: async (input: {
+      notificationId: string;
+      token: string;
+      workspaceId: string;
+      workspaceName: string;
+      action: "accept" | "decline";
+    }) => {
+      setRespondingInviteId(input.notificationId);
+      const res = await fetch(
+        `/api/invitations/${encodeURIComponent(input.token)}`,
+        {
+          method: input.action === "accept" ? "POST" : "DELETE",
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(
+          data.error ||
+            (input.action === "accept"
+              ? "Failed to accept invitation"
+              : "Failed to decline invitation")
+        );
+      }
+      return input;
+    },
+    onSuccess: (input) => {
+      queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: ["workspaces"] });
+      if (input.action === "accept") {
+        toast.success(`Joined "${input.workspaceName}"`);
+        setOpen(false);
+        router.push(`/workspaces/${input.workspaceId}`);
+      } else {
+        toast.success(`Declined invitation to "${input.workspaceName}"`);
+      }
+    },
+    onError: (err: Error) => {
+      toast.error(err.message);
+      queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY });
+    },
+    onSettled: () => {
+      setRespondingInviteId(null);
+    },
+  });
+
   // Real-time toast alert when a brand-new unread notification arrives during polling
   useEffect(() => {
     const list = notificationsQuery.data?.notifications;
@@ -228,6 +300,9 @@ export function NotificationBell() {
       workspaceId: latest.workspaceId,
       boardId: latest.boardId,
       taskId: latest.taskId,
+      type: latest.type,
+      invitationToken: latest.invitation?.token,
+      invitationStatus: latest.invitation?.status,
     });
 
     toast(`${latest.actor.name} ${latest.title}`, {
@@ -260,6 +335,9 @@ export function NotificationBell() {
         workspaceId: item.workspaceId,
         boardId: item.boardId,
         taskId: item.taskId,
+        type: item.type,
+        invitationToken: item.invitation?.token,
+        invitationStatus: item.invitation?.status,
       })
     );
   }
@@ -376,6 +454,11 @@ export function NotificationBell() {
           ) : (
             visibleNotifications.map((item) => {
               const isUnread = !item.readAt;
+              const isInvite = item.type === "WORKSPACE_INVITE";
+              const isPendingInvite =
+                isInvite && item.invitation?.status === "PENDING";
+              const isResponding = respondingInviteId === item.id;
+
               return (
                 <div
                   key={item.id}
@@ -384,49 +467,110 @@ export function NotificationBell() {
                     isUnread && "bg-primary/[0.03]"
                   )}
                 >
-                  <button
-                    type="button"
-                    onClick={() => handleOpenNotification(item)}
-                    className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
-                  >
-                    <div className="relative mt-0.5 shrink-0">
-                      <UserAvatar
-                        name={item.actor.name}
-                        image={item.actor.image}
-                        size="sm"
-                      />
-                      <span className="absolute -right-1 -bottom-1 rounded-full bg-background p-0.5">
-                        <NotificationTypeBadge type={item.type} />
-                      </span>
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs leading-snug text-foreground">
-                        <span className="font-semibold">
-                          {item.actor.name}
-                        </span>{" "}
-                        <span className="text-muted-foreground">
-                          {item.title}
-                        </span>
-                      </p>
-
-                      {item.body && (
-                        <p className="mt-1 line-clamp-2 rounded bg-muted/60 px-2 py-1 text-[11px] text-muted-foreground">
-                          {item.body}
-                        </p>
-                      )}
-
-                      <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                        <span className="truncate">
-                          {item.board?.title ?? item.workspace.name}
-                        </span>
-                        <span>·</span>
-                        <span className="shrink-0">
-                          {formatRelativeTime(item.createdAt)}
+                  <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenNotification(item)}
+                      className="flex w-full min-w-0 items-start gap-2.5 text-left"
+                    >
+                      <div className="relative mt-0.5 shrink-0">
+                        <UserAvatar
+                          name={item.actor.name}
+                          image={item.actor.image}
+                          size="sm"
+                        />
+                        <span className="absolute -right-1 -bottom-1 rounded-full bg-background p-0.5">
+                          <NotificationTypeBadge type={item.type} />
                         </span>
                       </div>
-                    </div>
-                  </button>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs leading-snug text-foreground">
+                          <span className="font-semibold">
+                            {item.actor.name}
+                          </span>{" "}
+                          <span className="text-muted-foreground">
+                            {item.title}
+                          </span>
+                        </p>
+
+                        {item.body && (
+                          <p className="mt-1 line-clamp-2 rounded bg-muted/60 px-2 py-1 text-[11px] text-muted-foreground">
+                            {item.body}
+                          </p>
+                        )}
+
+                        <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                          <span className="truncate">
+                            {item.board?.title ?? item.workspace.name}
+                          </span>
+                          <span>·</span>
+                          <span className="shrink-0">
+                            {formatRelativeTime(item.createdAt)}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+
+                    {isPendingInvite && item.invitation && (
+                      <div className="mt-2 flex items-center gap-1.5 pl-9">
+                        <Button
+                          type="button"
+                          size="xs"
+                          disabled={isResponding}
+                          onClick={() =>
+                            respondInviteMutation.mutate({
+                              notificationId: item.id,
+                              token: item.invitation!.token,
+                              workspaceId: item.workspaceId,
+                              workspaceName: item.workspace.name,
+                              action: "accept",
+                            })
+                          }
+                          className="h-6 px-2.5 text-[11px]"
+                        >
+                          {isResponding ? (
+                            <Loader2 className="mr-1 size-3 animate-spin" />
+                          ) : (
+                            <Check className="mr-1 size-3" />
+                          )}
+                          Accept
+                        </Button>
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          disabled={isResponding}
+                          onClick={() =>
+                            respondInviteMutation.mutate({
+                              notificationId: item.id,
+                              token: item.invitation!.token,
+                              workspaceId: item.workspaceId,
+                              workspaceName: item.workspace.name,
+                              action: "decline",
+                            })
+                          }
+                          className="h-6 px-2.5 text-[11px]"
+                        >
+                          Decline
+                        </Button>
+                      </div>
+                    )}
+
+                    {isInvite &&
+                      item.invitation &&
+                      !isPendingInvite && (
+                        <div className="mt-1.5 pl-9">
+                          <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            {item.invitation.status === "ACCEPTED"
+                              ? "Accepted"
+                              : item.invitation.status === "REVOKED"
+                                ? "Declined / Revoked"
+                                : "Expired"}
+                          </span>
+                        </div>
+                      )}
+                  </div>
 
                   {/* Unread dot & Hover Actions */}
                   <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5">

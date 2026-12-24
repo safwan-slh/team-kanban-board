@@ -203,6 +203,7 @@ export interface NotificationItem {
   boardId: string | null;
   taskId: string | null;
   commentId: string | null;
+  invitationId: string | null;
   type: NotificationType;
   title: string;
   body: string | null;
@@ -220,6 +221,13 @@ export interface NotificationItem {
   task: {
     id: string;
     title: string;
+  } | null;
+  invitation: {
+    id: string;
+    token: string;
+    status: InvitationStatus;
+    role: WorkspaceRole;
+    expiresAt: string;
   } | null;
 }
 

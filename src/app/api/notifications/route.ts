@@ -47,6 +47,15 @@ export async function GET(request: Request) {
               title: true,
             },
           },
+          invitation: {
+            select: {
+              id: true,
+              token: true,
+              status: true,
+              role: true,
+              expiresAt: true,
+            },
+          },
         },
       }),
       prisma.notification.count({
@@ -57,7 +66,25 @@ export async function GET(request: Request) {
       }),
     ]);
 
-    return NextResponse.json({ notifications, unreadCount });
+    const nowMs = Date.now();
+    const normalized = notifications.map((n) => {
+      if (
+        n.invitation &&
+        n.invitation.status === "PENDING" &&
+        n.invitation.expiresAt.getTime() <= nowMs
+      ) {
+        return {
+          ...n,
+          invitation: {
+            ...n.invitation,
+            status: "EXPIRED" as const,
+          },
+        };
+      }
+      return n;
+    });
+
+    return NextResponse.json({ notifications: normalized, unreadCount });
   } catch (error) {
     return handleApiError(error);
   }

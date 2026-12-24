@@ -5,6 +5,7 @@ import {
   handleApiError,
   requireSession,
 } from "@/lib/auth-guard";
+import { createNotifications } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
 
 type Params = { params: Promise<{ token: string }> };
@@ -160,6 +161,18 @@ export async function POST(_request: Request, { params }: Params) {
             role: invitation.role,
           },
         });
+
+        await createNotifications(tx, [
+          {
+            recipientId: invitation.invitedById,
+            actorId: session.user.id,
+            workspaceId: invitation.workspaceId,
+            invitationId: invitation.id,
+            type: "WORKSPACE_INVITE_ACCEPTED",
+            title: `accepted your invitation to "${invitation.workspace.name}"`,
+            body: `Joined as ${invitation.role}`,
+          },
+        ]);
       }
 
       if (invitation.email) {
@@ -168,6 +181,15 @@ export async function POST(_request: Request, { params }: Params) {
           data: { status: "ACCEPTED" },
         });
       }
+
+      await tx.notification.updateMany({
+        where: {
+          recipientId: session.user.id,
+          invitationId: invitation.id,
+          readAt: null,
+        },
+        data: { readAt: new Date() },
+      });
     });
 
     return NextResponse.json({ workspaceId: invitation.workspaceId });
@@ -183,6 +205,14 @@ export async function DELETE(_request: Request, { params }: Params) {
 
     const invitation = await prisma.workspaceInvitation.findUnique({
       where: { token },
+      include: {
+        workspace: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
     });
 
     if (!invitation) {
@@ -203,9 +233,32 @@ export async function DELETE(_request: Request, { params }: Params) {
       throw new ApiError(400, "This invitation is no longer pending");
     }
 
-    await prisma.workspaceInvitation.update({
-      where: { id: invitation.id },
-      data: { status: "REVOKED" },
+    await prisma.$transaction(async (tx) => {
+      await tx.workspaceInvitation.update({
+        where: { id: invitation.id },
+        data: { status: "REVOKED" },
+      });
+
+      await createNotifications(tx, [
+        {
+          recipientId: invitation.invitedById,
+          actorId: session.user.id,
+          workspaceId: invitation.workspaceId,
+          invitationId: invitation.id,
+          type: "WORKSPACE_INVITE_DECLINED",
+          title: `declined your invitation to "${invitation.workspace.name}"`,
+          body: null,
+        },
+      ]);
+
+      await tx.notification.updateMany({
+        where: {
+          recipientId: session.user.id,
+          invitationId: invitation.id,
+          readAt: null,
+        },
+        data: { readAt: new Date() },
+      });
     });
 
     return NextResponse.json({ success: true });

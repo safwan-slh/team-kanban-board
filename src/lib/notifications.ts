@@ -14,6 +14,7 @@ export interface CreateNotificationInput {
   boardId?: string | null;
   taskId?: string | null;
   commentId?: string | null;
+  invitationId?: string | null;
   type: NotificationType;
   title: string;
   body?: string | null;
@@ -34,6 +35,7 @@ export async function createNotifications(
       boardId: item.boardId ?? null,
       taskId: item.taskId ?? null,
       commentId: item.commentId ?? null,
+      invitationId: item.invitationId ?? null,
       type: item.type,
       title: item.title,
       body: truncateNotificationBody(item.body),

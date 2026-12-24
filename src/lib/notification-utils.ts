@@ -13,7 +13,30 @@ export function getNotificationHref(input: {
   workspaceId: string;
   boardId: string | null;
   taskId: string | null;
+  type?: string;
+  invitationToken?: string | null;
+  invitationStatus?: string | null;
 }): string {
+  if (input.type === "WORKSPACE_INVITE") {
+    if (
+      input.invitationToken &&
+      (!input.invitationStatus || input.invitationStatus === "PENDING")
+    ) {
+      return `/invite/${encodeURIComponent(input.invitationToken)}`;
+    }
+    if (input.invitationStatus === "ACCEPTED") {
+      return `/workspaces/${input.workspaceId}`;
+    }
+    return "/workspaces";
+  }
+
+  if (
+    input.type === "WORKSPACE_INVITE_ACCEPTED" ||
+    input.type === "WORKSPACE_INVITE_DECLINED"
+  ) {
+    return `/workspaces/${input.workspaceId}/members`;
+  }
+
   if (input.boardId) {
     const base = `/workspaces/${input.workspaceId}/boards/${input.boardId}`;
     if (input.taskId) {
