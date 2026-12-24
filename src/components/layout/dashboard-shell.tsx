@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
+  ChevronDown,
   ChevronRight,
   ChevronsUpDown,
   Columns3,
@@ -163,6 +164,7 @@ export function DashboardShell({
     "link"
   );
   const [createBoardOpen, setCreateBoardOpen] = useState(false);
+  const [boardsExpanded, setBoardsExpanded] = useState(true);
 
   const sidebarCollapsed = useSyncExternalStore(
     subscribeSidebarCollapsed,
@@ -544,10 +546,26 @@ export function DashboardShell({
 
               <div className="space-y-1">
                 {!isCollapsed ? (
-                  <div className="flex items-center justify-between px-2">
-                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                      Boards
-                    </p>
+                  <div className="flex items-center justify-between px-1">
+                    <button
+                      type="button"
+                      onClick={() => setBoardsExpanded((prev) => !prev)}
+                      aria-expanded={boardsExpanded}
+                      className="flex items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      <ChevronDown
+                        className={cn(
+                          "size-3 transition-transform duration-150",
+                          !boardsExpanded && "-rotate-90"
+                        )}
+                      />
+                      <span>Boards</span>
+                      {!boardsExpanded && boards.length > 0 && (
+                        <span className="ml-0.5 text-[10px] font-normal tabular-nums text-muted-foreground/80">
+                          ({boards.length})
+                        </span>
+                      )}
+                    </button>
                     {activeRole && canManageBoards(activeRole) && (
                       <button
                         type="button"
@@ -575,50 +593,51 @@ export function DashboardShell({
                   )
                 )}
 
-                {boards.length === 0 ? (
-                  !isCollapsed && (
-                    <p className="px-2 py-1.5 text-xs text-muted-foreground">
-                      No boards yet
-                    </p>
-                  )
-                ) : (
-                  boards.map((board) => {
-                    const isActive = params?.boardId === board.id;
-                    return (
-                      <SidebarTooltip
-                        key={board.id}
-                        label={`${board.title} (${board.taskCount})`}
-                        enabled={isCollapsed}
-                      >
-                        <Link
-                          href={`/workspaces/${activeWorkspaceId}/boards/${board.id}`}
-                          onClick={() => setMobileOpen(false)}
-                          className={cn(
-                            "flex items-center rounded-md text-sm transition-colors",
-                            isCollapsed
-                              ? "size-9 justify-center"
-                              : "justify-between gap-2 px-2 py-1.5",
-                            isActive
-                              ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                              : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
-                          )}
+                {(isCollapsed || boardsExpanded) &&
+                  (boards.length === 0 ? (
+                    !isCollapsed && (
+                      <p className="px-2 py-1.5 text-xs text-muted-foreground">
+                        No boards yet
+                      </p>
+                    )
+                  ) : (
+                    boards.map((board) => {
+                      const isActive = params?.boardId === board.id;
+                      return (
+                        <SidebarTooltip
+                          key={board.id}
+                          label={`${board.title} (${board.taskCount})`}
+                          enabled={isCollapsed}
                         >
-                          <span className="flex min-w-0 items-center gap-2">
-                            <FolderKanban className="size-4 shrink-0" />
-                            {!isCollapsed && (
-                              <span className="truncate">{board.title}</span>
+                          <Link
+                            href={`/workspaces/${activeWorkspaceId}/boards/${board.id}`}
+                            onClick={() => setMobileOpen(false)}
+                            className={cn(
+                              "flex items-center rounded-md text-sm transition-colors",
+                              isCollapsed
+                                ? "size-9 justify-center"
+                                : "justify-between gap-2 px-2 py-1.5",
+                              isActive
+                                ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                                : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
                             )}
-                          </span>
-                          {!isCollapsed && (
-                            <span className="text-[11px] tabular-nums text-muted-foreground">
-                              {board.taskCount}
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <FolderKanban className="size-4 shrink-0" />
+                              {!isCollapsed && (
+                                <span className="truncate">{board.title}</span>
+                              )}
                             </span>
-                          )}
-                        </Link>
-                      </SidebarTooltip>
-                    );
-                  })
-                )}
+                            {!isCollapsed && board.taskCount > 0 && (
+                              <span className="text-[11px] tabular-nums text-muted-foreground">
+                                {board.taskCount}
+                              </span>
+                            )}
+                          </Link>
+                        </SidebarTooltip>
+                      );
+                    })
+                  ))}
               </div>
             </div>
           ) : (
