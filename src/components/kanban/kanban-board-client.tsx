@@ -22,7 +22,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   AlertCircle,
+  ArrowUpDown,
   FilterX,
+  Kanban,
+  List,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -35,6 +38,8 @@ import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { BoardActivitySheet } from "@/components/kanban/board-activity-sheet";
+import { BoardListView } from "@/components/kanban/board-list-view";
+import { CreateTaskDialog } from "@/components/kanban/create-task-dialog";
 import { KanbanColumn } from "@/components/kanban/kanban-column";
 import { TaskCard } from "@/components/kanban/task-card";
 import { TaskDetailSheet } from "@/components/kanban/task-detail-sheet";
@@ -77,6 +82,12 @@ import { Textarea } from "@/components/ui/textarea";
 import type { TaskPriority } from "@/generated/prisma/enums";
 import { isOverdue } from "@/lib/format";
 import { canManageBoards, canManageColumns } from "@/lib/rbac";
+import {
+  flattenAndSortTasks,
+  sortTasks,
+  type BoardViewMode,
+  type TaskSortOption,
+} from "@/lib/task-sort";
 import { cn } from "@/lib/utils";
 import type { BoardPayload, ColumnWithTasks, TaskCardItem } from "@/types/kanban";
 
@@ -100,16 +111,23 @@ export function KanbanBoardClient({
   const isDragging = Boolean(activeDragTask || activeDragColumn);
   const snapshotRef = useRef<BoardPayload | undefined>(undefined);
 
-  // Filters
+  // Filters, View & Sort
   const [search, setSearch] = useState("");
   const [assigneeFilter, setAssigneeFilter] = useState<string>("ALL");
   const [priorityFilter, setPriorityFilter] = useState<"ALL" | TaskPriority>(
     "ALL"
   );
   const [overdueOnly, setOverdueOnly] = useState(false);
+  const [viewMode, setViewMode] = useState<BoardViewMode>("board");
+  const [sortBy, setSortBy] = useState<TaskSortOption>("manual");
 
   // Drawers & Dialogs
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [createTaskOpen, setCreateTaskOpen] = useState(false);
+  const [createTaskColumnId, setCreateTaskColumnId] = useState<string | null>(
+    null
+  );
+  const [createTaskInitialTitle, setCreateTaskInitialTitle] = useState("");
   const [activityOpen, setActivityOpen] = useState(false);
   const [addColOpen, setAddColOpen] = useState(false);
   const [newColTitle, setNewColTitle] = useState("");
@@ -317,42 +335,79 @@ export function KanbanBoardClient({
       priorityFilter !== "ALL" ||
       overdueOnly
   );
+  const isDragDisabled = isFiltered || sortBy !== "manual";
 
   const displayedColumns = useMemo(() => {
     if (!data) return [];
-    if (!isFiltered) return data.columns;
-
     const queryText = search.trim().toLowerCase();
 
-    return data.columns.map((col) => ({
-      ...col,
-      tasks: col.tasks.filter((task) => {
-        if (queryText) {
-          const matchesText =
-            task.title.toLowerCase().includes(queryText) ||
-            (task.description ?? "").toLowerCase().includes(queryText);
-          if (!matchesText) return false;
-        }
-        if (assigneeFilter === "UNASSIGNED" && task.assigneeId !== null) {
-          return false;
-        }
-        if (
-          assigneeFilter !== "ALL" &&
-          assigneeFilter !== "UNASSIGNED" &&
-          task.assigneeId !== assigneeFilter
-        ) {
-          return false;
-        }
-        if (priorityFilter !== "ALL" && task.priority !== priorityFilter) {
-          return false;
-        }
-        if (overdueOnly && !isOverdue(task.dueDate)) {
-          return false;
-        }
-        return true;
-      }),
-    }));
-  }, [data, isFiltered, search, assigneeFilter, priorityFilter, overdueOnly]);
+    return data.columns.map((col) => {
+      const filteredTasks = isFiltered
+        ? col.tasks.filter((task) => {
+            if (queryText) {
+              const matchesText =
+                task.title.toLowerCase().includes(queryText) ||
+                (task.description ?? "").toLowerCase().includes(queryText);
+              if (!matchesText) return false;
+            }
+            if (assigneeFilter === "UNASSIGNED" && task.assigneeId !== null) {
+              return false;
+            }
+            if (
+              assigneeFilter !== "ALL" &&
+              assigneeFilter !== "UNASSIGNED" &&
+              task.assigneeId !== assigneeFilter
+            ) {
+              return false;
+            }
+            if (priorityFilter !== "ALL" && task.priority !== priorityFilter) {
+              return false;
+            }
+            if (overdueOnly && !isOverdue(task.dueDate)) {
+              return false;
+            }
+            return true;
+          })
+        : col.tasks;
+
+      return {
+        ...col,
+        tasks: sortTasks(filteredTasks, sortBy),
+      };
+    });
+  }, [
+    data,
+    isFiltered,
+    search,
+    assigneeFilter,
+    priorityFilter,
+    overdueOnly,
+    sortBy,
+  ]);
+
+  const listItems = useMemo(
+    () => flattenAndSortTasks(displayedColumns, sortBy),
+    [displayedColumns, sortBy]
+  );
+
+  function openCreateTaskModal(columnId?: string | null, initialTitle = "") {
+    setCreateTaskColumnId(columnId ?? data?.columns[0]?.id ?? null);
+    setCreateTaskInitialTitle(initialTitle);
+    setCreateTaskOpen(true);
+  }
+
+  function handleMoveTaskColumn(taskId: string, targetColumnId: string) {
+    if (!data) return;
+    const targetCol = data.columns.find((c) => c.id === targetColumnId);
+    const lastTask = targetCol?.tasks[targetCol.tasks.length - 1];
+    snapshotRef.current = structuredClone(data);
+    moveTaskMutation.mutate({
+      taskId,
+      targetColumnId,
+      prevPosition: lastTask?.position ?? null,
+      nextPosition: null,
+    });
+  }
 
   function findColumnByDndId(
     columns: ColumnWithTasks[],
@@ -674,11 +729,24 @@ export function KanbanBoardClient({
             </Button>
 
             {canCols && (
-              <Button size="sm" onClick={() => setAddColOpen(true)}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setAddColOpen(true)}
+              >
                 <Plus className="mr-1.5 size-3.5" />
                 Add Column
               </Button>
             )}
+
+            <Button
+              size="sm"
+              disabled={data.columns.length === 0}
+              onClick={() => openCreateTaskModal(data.columns[0]?.id)}
+            >
+              <Plus className="mr-1.5 size-3.5" />
+              New Task
+            </Button>
           </div>
         </div>
 
@@ -754,90 +822,184 @@ export function KanbanBoardClient({
             Overdue
           </Button>
 
+          <Select
+            value={sortBy}
+            onValueChange={(v) => {
+              if (v === "manual" || v === "priority" || v === "dueDate") {
+                setSortBy(v);
+              }
+            }}
+          >
+            <SelectTrigger
+              size="sm"
+              className="w-36 text-xs"
+              aria-label="Sort tasks"
+            >
+              <ArrowUpDown className="mr-1 size-3 shrink-0 text-muted-foreground" />
+              <SelectValue>
+                <span>
+                  {sortBy === "manual"
+                    ? "Sort: Manual"
+                    : sortBy === "priority"
+                      ? "Sort: Priority"
+                      : "Sort: Due Date"}
+                </span>
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="manual">Manual</SelectItem>
+              <SelectItem value="priority">Priority</SelectItem>
+              <SelectItem value="dueDate">Due Date</SelectItem>
+            </SelectContent>
+          </Select>
+
           {isFiltered && (
-            <>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 text-xs"
-                onClick={() => {
-                  setSearch("");
-                  setAssigneeFilter("ALL");
-                  setPriorityFilter("ALL");
-                  setOverdueOnly(false);
-                }}
-              >
-                <FilterX className="mr-1 size-3.5" />
-                Clear
-              </Button>
-              <span className="text-[11px] text-muted-foreground">
-                Drag-and-drop paused while filters are active
-              </span>
-            </>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 text-xs"
+              onClick={() => {
+                setSearch("");
+                setAssigneeFilter("ALL");
+                setPriorityFilter("ALL");
+                setOverdueOnly(false);
+              }}
+            >
+              <FilterX className="mr-1 size-3.5" />
+              Clear
+            </Button>
           )}
+
+          {viewMode === "board" && isDragDisabled && (
+            <span className="text-[11px] text-muted-foreground">
+              Drag-and-drop paused while{" "}
+              {isFiltered && sortBy !== "manual"
+                ? "filters and sorting are active"
+                : isFiltered
+                  ? "filters are active"
+                  : "sorting is active"}
+            </span>
+          )}
+
+          {/* View Switcher */}
+          <div
+            role="group"
+            aria-label="Board view mode"
+            className="ml-auto inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5"
+          >
+            <Button
+              type="button"
+              variant={viewMode === "board" ? "secondary" : "ghost"}
+              size="xs"
+              className="h-6 gap-1 px-2 text-xs"
+              onClick={() => setViewMode("board")}
+              aria-pressed={viewMode === "board"}
+            >
+              <Kanban className="size-3.5" />
+              Board
+            </Button>
+            <Button
+              type="button"
+              variant={viewMode === "list" ? "secondary" : "ghost"}
+              size="xs"
+              className="h-6 gap-1 px-2 text-xs"
+              onClick={() => setViewMode("list")}
+              aria-pressed={viewMode === "list"}
+            >
+              <List className="size-3.5" />
+              List
+            </Button>
+          </div>
         </div>
       </div>
 
-      {/* Kanban Columns Canvas */}
-      <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden p-4 sm:p-6">
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCorners}
-          onDragStart={handleDragStart}
-          onDragOver={handleDragOver}
-          onDragEnd={handleDragEnd}
-          onDragCancel={handleDragCancel}
-        >
-          <div className="flex h-full items-start gap-4">
-            <SortableContext
-              items={displayedColumns.map((c) => `col:${c.id}`)}
-              strategy={horizontalListSortingStrategy}
-            >
-              {displayedColumns.map((column) => (
-                <KanbanColumn
-                  key={column.id}
-                  column={column}
-                  canManageColumns={canCols}
-                  isFiltered={isFiltered}
-                  onSelectTask={(taskId) => setSelectedTaskId(taskId)}
-                  onAddTask={handleAddTask}
-                  onRenameColumn={handleRenameColumn}
-                  onRequestDeleteColumn={(col) => setDeletingCol(col)}
-                />
-              ))}
-            </SortableContext>
-
-            {canCols && (
-              <button
-                type="button"
-                onClick={() => setAddColOpen(true)}
-                className="flex h-12 w-72 shrink-0 items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-foreground/30 hover:bg-muted/30 hover:text-foreground"
+      {/* Board or List Canvas */}
+      {viewMode === "list" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+          <BoardListView
+            items={listItems}
+            columns={data.columns}
+            isFiltered={isFiltered}
+            onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+            onMoveTaskColumn={handleMoveTaskColumn}
+            onOpenNewTask={() => openCreateTaskModal(data.columns[0]?.id)}
+          />
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden p-4 sm:p-6">
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCorners}
+            onDragStart={handleDragStart}
+            onDragOver={handleDragOver}
+            onDragEnd={handleDragEnd}
+            onDragCancel={handleDragCancel}
+          >
+            <div className="flex h-full items-start gap-4">
+              <SortableContext
+                items={displayedColumns.map((c) => `col:${c.id}`)}
+                strategy={horizontalListSortingStrategy}
               >
-                <Plus className="size-4" />
-                Add Column
-              </button>
-            )}
-          </div>
+                {displayedColumns.map((column) => (
+                  <KanbanColumn
+                    key={column.id}
+                    column={column}
+                    canManageColumns={canCols}
+                    isFiltered={isFiltered}
+                    isDragDisabled={isDragDisabled}
+                    onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+                    onAddTask={handleAddTask}
+                    onOpenCreateTaskModal={openCreateTaskModal}
+                    onRenameColumn={handleRenameColumn}
+                    onRequestDeleteColumn={(col) => setDeletingCol(col)}
+                  />
+                ))}
+              </SortableContext>
 
-          <DragOverlay>
-            {activeDragTask ? (
-              <TaskCard
-                task={activeDragTask}
-                onSelect={() => {}}
-                isOverlay
-              />
-            ) : activeDragColumn ? (
-              <div className="w-80 rounded-xl border border-border bg-card p-3 shadow-lg ring-1 ring-foreground/15">
-                <p className="text-sm font-medium">{activeDragColumn.title}</p>
-                <p className="text-xs text-muted-foreground">
-                  {activeDragColumn.tasks.length} tasks
-                </p>
-              </div>
-            ) : null}
-          </DragOverlay>
-        </DndContext>
-      </div>
+              {canCols && (
+                <button
+                  type="button"
+                  onClick={() => setAddColOpen(true)}
+                  className="flex h-12 w-72 shrink-0 items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-foreground/30 hover:bg-muted/30 hover:text-foreground"
+                >
+                  <Plus className="size-4" />
+                  Add Column
+                </button>
+              )}
+            </div>
+
+            <DragOverlay>
+              {activeDragTask ? (
+                <TaskCard
+                  task={activeDragTask}
+                  onSelect={() => {}}
+                  isOverlay
+                />
+              ) : activeDragColumn ? (
+                <div className="w-80 rounded-xl border border-border bg-card p-3 shadow-lg ring-1 ring-foreground/15">
+                  <p className="text-sm font-medium">{activeDragColumn.title}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {activeDragColumn.tasks.length} tasks
+                  </p>
+                </div>
+              ) : null}
+            </DragOverlay>
+          </DndContext>
+        </div>
+      )}
+
+      {/* Full Create Task Dialog */}
+      <CreateTaskDialog
+        open={createTaskOpen}
+        onOpenChange={setCreateTaskOpen}
+        boardId={boardId}
+        workspaceId={workspaceId}
+        columns={data.columns}
+        members={data.members}
+        defaultColumnId={createTaskColumnId}
+        initialTitle={createTaskInitialTitle}
+      />
 
       {/* Task Detail Sheet */}
       <TaskDetailSheet

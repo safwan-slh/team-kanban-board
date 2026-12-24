@@ -9,6 +9,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   GripVertical,
   Loader2,
+  Maximize2,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -33,8 +34,10 @@ interface KanbanColumnProps {
   column: ColumnWithTasks;
   canManageColumns: boolean;
   isFiltered: boolean;
+  isDragDisabled?: boolean;
   onSelectTask: (taskId: string) => void;
   onAddTask: (columnId: string, title: string) => Promise<void>;
+  onOpenCreateTaskModal: (columnId: string, initialTitle?: string) => void;
   onRenameColumn: (columnId: string, title: string) => Promise<void>;
   onRequestDeleteColumn: (column: ColumnWithTasks) => void;
 }
@@ -43,8 +46,10 @@ export function KanbanColumn({
   column,
   canManageColumns,
   isFiltered,
+  isDragDisabled = isFiltered,
   onSelectTask,
   onAddTask,
+  onOpenCreateTaskModal,
   onRenameColumn,
   onRequestDeleteColumn,
 }: KanbanColumnProps) {
@@ -61,7 +66,7 @@ export function KanbanColumn({
       type: "column",
       column,
     },
-    disabled: !canManageColumns || isFiltered,
+    disabled: !canManageColumns || isDragDisabled,
   });
 
   const style = {
@@ -114,7 +119,7 @@ export function KanbanColumn({
       {/* Column Header */}
       <div className="flex items-center justify-between gap-2 px-3 py-2.5">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          {canManageColumns && !isFiltered && (
+          {canManageColumns && !isDragDisabled && (
             <button
               type="button"
               {...attributes}
@@ -198,7 +203,7 @@ export function KanbanColumn({
               <TaskCard
                 key={task.id}
                 task={task}
-                disabled={isFiltered}
+                disabled={isDragDisabled}
                 onSelect={onSelectTask}
               />
             ))
@@ -218,40 +223,70 @@ export function KanbanColumn({
               className="h-8 bg-background text-sm"
               autoFocus
             />
-            <div className="flex items-center gap-1.5">
-              <Button
-                type="submit"
-                size="xs"
-                disabled={submittingTask || !newTaskTitle.trim()}
-              >
-                {submittingTask ? (
-                  <Loader2 className="mr-1 size-3 animate-spin" />
-                ) : null}
-                Add Task
-              </Button>
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="submit"
+                  size="xs"
+                  disabled={submittingTask || !newTaskTitle.trim()}
+                >
+                  {submittingTask ? (
+                    <Loader2 className="mr-1 size-3 animate-spin" />
+                  ) : null}
+                  Add Task
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => {
+                    setAddingTask(false);
+                    setNewTaskTitle("");
+                  }}
+                >
+                  <X className="size-3.5" />
+                </Button>
+              </div>
               <Button
                 type="button"
-                size="xs"
+                size="icon-xs"
                 variant="ghost"
+                title="Open full task form"
+                aria-label="Open full task form"
                 onClick={() => {
+                  const draftTitle = newTaskTitle.trim();
                   setAddingTask(false);
                   setNewTaskTitle("");
+                  onOpenCreateTaskModal(column.id, draftTitle);
                 }}
               >
-                <X className="size-3.5" />
+                <Maximize2 className="size-3.5 text-muted-foreground" />
               </Button>
             </div>
           </form>
         ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start text-muted-foreground hover:text-foreground"
-            onClick={() => setAddingTask(true)}
-          >
-            <Plus className="mr-1.5 size-4" />
-            Add task
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="flex-1 justify-start text-muted-foreground hover:text-foreground"
+              onClick={() => setAddingTask(true)}
+            >
+              <Plus className="mr-1.5 size-4" />
+              Add task
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              title={`Create detailed task in ${column.title}`}
+              aria-label={`Create detailed task in ${column.title}`}
+              className="text-muted-foreground hover:text-foreground"
+              onClick={() => onOpenCreateTaskModal(column.id)}
+            >
+              <Maximize2 className="size-3.5" />
+            </Button>
+          </div>
         )}
       </div>
     </div>
