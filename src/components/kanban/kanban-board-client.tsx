@@ -32,8 +32,10 @@ import {
   Pencil,
   Plus,
   Search,
+  SlidersHorizontal,
   Tag,
   Trash2,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -73,6 +75,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -674,6 +681,12 @@ export function KanbanBoardClient({
         : data.members.find((m) => m.userId === assigneeFilter)?.user.name ??
           "Assignee";
 
+  const activeFilterCount =
+    (assigneeFilter !== "ALL" ? 1 : 0) +
+    (priorityFilter !== "ALL" ? 1 : 0) +
+    (labelFilter !== "ALL" ? 1 : 0) +
+    (overdueOnly ? 1 : 0);
+
   const selectedLabelFilterObj =
     labelFilter === "ALL"
       ? null
@@ -780,7 +793,7 @@ export function KanbanBoardClient({
           </div>
         </div>
 
-        {/* Search & Filter Bar */}
+        {/* Search, Filter Popover, Sort & View Switcher */}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -792,106 +805,170 @@ export function KanbanBoardClient({
             />
           </div>
 
-          <Select
-            value={assigneeFilter}
-            onValueChange={(v) => v && setAssigneeFilter(v)}
-          >
-            <SelectTrigger size="sm" className="w-40 text-xs">
-              <SelectValue>
-                <span>{selectedAssigneeLabel}</span>
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">All Assignees</SelectItem>
-              <SelectItem value="UNASSIGNED">Unassigned</SelectItem>
-              {data.members.map((m) => (
-                <SelectItem key={m.userId} value={m.userId}>
-                  {m.user.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select
-            value={priorityFilter}
-            onValueChange={(v) => {
-              if (
-                v === "ALL" ||
-                v === "HIGH" ||
-                v === "MEDIUM" ||
-                v === "LOW"
-              ) {
-                setPriorityFilter(v);
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  type="button"
+                  variant={activeFilterCount > 0 ? "secondary" : "outline"}
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                />
               }
-            }}
-          >
-            <SelectTrigger size="sm" className="w-32 text-xs">
-              <SelectValue>
-                <span>
-                  {priorityFilter === "ALL"
-                    ? "All Priorities"
-                    : priorityFilter}
+            >
+              <SlidersHorizontal className="size-3.5" />
+              Filter
+              {activeFilterCount > 0 && (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-medium text-background">
+                  {activeFilterCount}
                 </span>
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">All Priorities</SelectItem>
-              <SelectItem value="HIGH">HIGH</SelectItem>
-              <SelectItem value="MEDIUM">MEDIUM</SelectItem>
-              <SelectItem value="LOW">LOW</SelectItem>
-            </SelectContent>
-          </Select>
+              )}
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-72 space-y-3 p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium">Filter tasks</span>
+                {activeFilterCount > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    className="h-6 px-1.5 text-[11px] text-muted-foreground"
+                    onClick={() => {
+                      setAssigneeFilter("ALL");
+                      setPriorityFilter("ALL");
+                      setLabelFilter("ALL");
+                      setOverdueOnly(false);
+                    }}
+                  >
+                    Reset
+                  </Button>
+                )}
+              </div>
 
-          <Select
-            value={labelFilter}
-            onValueChange={(v) => v && setLabelFilter(v)}
-          >
-            <SelectTrigger size="sm" className="w-36 text-xs">
-              <SelectValue>
-                <span className="inline-flex items-center gap-1.5 truncate">
-                  {selectedLabelFilterObj && (
-                    <span
-                      className={cn(
-                        "size-2 shrink-0 rounded-full",
-                        getLabelColor(selectedLabelFilterObj.color).dotClass
-                      )}
-                    />
-                  )}
-                  <span className="truncate">
-                    {selectedLabelFilterObj
-                      ? selectedLabelFilterObj.name
-                      : "All Labels"}
-                  </span>
+              <div className="space-y-1">
+                <Label className="text-[11px] text-muted-foreground">
+                  Assignee
+                </Label>
+                <Select
+                  value={assigneeFilter}
+                  onValueChange={(v) => v && setAssigneeFilter(v)}
+                >
+                  <SelectTrigger size="sm" className="w-full text-xs">
+                    <SelectValue>
+                      <span>{selectedAssigneeLabel}</span>
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All Assignees</SelectItem>
+                    <SelectItem value="UNASSIGNED">Unassigned</SelectItem>
+                    {data.members.map((m) => (
+                      <SelectItem key={m.userId} value={m.userId}>
+                        {m.user.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-muted-foreground">
+                  Priority
+                </Label>
+                <Select
+                  value={priorityFilter}
+                  onValueChange={(v) => {
+                    if (
+                      v === "ALL" ||
+                      v === "HIGH" ||
+                      v === "MEDIUM" ||
+                      v === "LOW"
+                    ) {
+                      setPriorityFilter(v);
+                    }
+                  }}
+                >
+                  <SelectTrigger size="sm" className="w-full text-xs">
+                    <SelectValue>
+                      <span>
+                        {priorityFilter === "ALL"
+                          ? "All Priorities"
+                          : priorityFilter}
+                      </span>
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All Priorities</SelectItem>
+                    <SelectItem value="HIGH">HIGH</SelectItem>
+                    <SelectItem value="MEDIUM">MEDIUM</SelectItem>
+                    <SelectItem value="LOW">LOW</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-muted-foreground">
+                  Label
+                </Label>
+                <Select
+                  value={labelFilter}
+                  onValueChange={(v) => v && setLabelFilter(v)}
+                >
+                  <SelectTrigger size="sm" className="w-full text-xs">
+                    <SelectValue>
+                      <span className="inline-flex items-center gap-1.5 truncate">
+                        {selectedLabelFilterObj && (
+                          <span
+                            className={cn(
+                              "size-2 shrink-0 rounded-full",
+                              getLabelColor(selectedLabelFilterObj.color)
+                                .dotClass
+                            )}
+                          />
+                        )}
+                        <span className="truncate">
+                          {selectedLabelFilterObj
+                            ? selectedLabelFilterObj.name
+                            : "All Labels"}
+                        </span>
+                      </span>
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All Labels</SelectItem>
+                    {data.labels.map((label) => {
+                      const cfg = getLabelColor(label.color);
+                      return (
+                        <SelectItem key={label.id} value={label.id}>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span
+                              className={cn("size-2 rounded-full", cfg.dotClass)}
+                            />
+                            {label.name}
+                          </span>
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-xs text-muted-foreground">
+                  Overdue only
                 </span>
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">All Labels</SelectItem>
-              {data.labels.map((label) => {
-                const cfg = getLabelColor(label.color);
-                return (
-                  <SelectItem key={label.id} value={label.id}>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span
-                        className={cn("size-2 rounded-full", cfg.dotClass)}
-                      />
-                      {label.name}
-                    </span>
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
-
-          <Button
-            type="button"
-            variant={overdueOnly ? "secondary" : "outline"}
-            size="sm"
-            className="h-7 text-xs"
-            onClick={() => setOverdueOnly((v) => !v)}
-          >
-            Overdue
-          </Button>
+                <Button
+                  type="button"
+                  variant={overdueOnly ? "default" : "outline"}
+                  size="xs"
+                  className="h-6 px-2 text-[11px]"
+                  aria-pressed={overdueOnly}
+                  onClick={() => setOverdueOnly((v) => !v)}
+                >
+                  {overdueOnly ? "On" : "Off"}
+                </Button>
+              </div>
+            </PopoverContent>
+          </Popover>
 
           <Select
             value={sortBy}
@@ -903,7 +980,7 @@ export function KanbanBoardClient({
           >
             <SelectTrigger
               size="sm"
-              className="w-36 text-xs"
+              className="h-8 w-36 text-xs"
               aria-label="Sort tasks"
             >
               <ArrowUpDown className="mr-1 size-3 shrink-0 text-muted-foreground" />
@@ -923,36 +1000,6 @@ export function KanbanBoardClient({
               <SelectItem value="dueDate">Due Date</SelectItem>
             </SelectContent>
           </Select>
-
-          {isFiltered && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 text-xs"
-              onClick={() => {
-                setSearch("");
-                setAssigneeFilter("ALL");
-                setPriorityFilter("ALL");
-                setLabelFilter("ALL");
-                setOverdueOnly(false);
-              }}
-            >
-              <FilterX className="mr-1 size-3.5" />
-              Clear
-            </Button>
-          )}
-
-          {viewMode === "board" && isDragDisabled && (
-            <span className="text-[11px] text-muted-foreground">
-              Drag-and-drop paused while{" "}
-              {isFiltered && sortBy !== "manual"
-                ? "filters and sorting are active"
-                : isFiltered
-                  ? "filters are active"
-                  : "sorting is active"}
-            </span>
-          )}
 
           {/* View Switcher */}
           <div
@@ -984,6 +1031,88 @@ export function KanbanBoardClient({
             </Button>
           </div>
         </div>
+
+        {/* Active Filters & DnD Status Row */}
+        {(isFiltered || (viewMode === "board" && isDragDisabled)) && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2">
+            {assigneeFilter !== "ALL" && (
+              <button
+                type="button"
+                onClick={() => setAssigneeFilter("ALL")}
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-border bg-muted/60 px-2 text-[11px] text-foreground transition-colors hover:bg-muted"
+              >
+                <span>{selectedAssigneeLabel}</span>
+                <X className="size-3 text-muted-foreground" />
+              </button>
+            )}
+            {priorityFilter !== "ALL" && (
+              <button
+                type="button"
+                onClick={() => setPriorityFilter("ALL")}
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-border bg-muted/60 px-2 text-[11px] text-foreground transition-colors hover:bg-muted"
+              >
+                <span>Priority: {priorityFilter}</span>
+                <X className="size-3 text-muted-foreground" />
+              </button>
+            )}
+            {selectedLabelFilterObj && (
+              <button
+                type="button"
+                onClick={() => setLabelFilter("ALL")}
+                className="inline-flex h-6 items-center gap-1.5 rounded-md border border-border bg-muted/60 px-2 text-[11px] text-foreground transition-colors hover:bg-muted"
+              >
+                <span
+                  className={cn(
+                    "size-2 rounded-full",
+                    getLabelColor(selectedLabelFilterObj.color).dotClass
+                  )}
+                />
+                <span>{selectedLabelFilterObj.name}</span>
+                <X className="size-3 text-muted-foreground" />
+              </button>
+            )}
+            {overdueOnly && (
+              <button
+                type="button"
+                onClick={() => setOverdueOnly(false)}
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2 text-[11px] text-rose-600 transition-colors hover:bg-rose-500/15 dark:text-rose-400"
+              >
+                <span>Overdue</span>
+                <X className="size-3" />
+              </button>
+            )}
+
+            {isFiltered && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="h-6 px-1.5 text-[11px] text-muted-foreground"
+                onClick={() => {
+                  setSearch("");
+                  setAssigneeFilter("ALL");
+                  setPriorityFilter("ALL");
+                  setLabelFilter("ALL");
+                  setOverdueOnly(false);
+                }}
+              >
+                <FilterX className="mr-1 size-3" />
+                Clear all
+              </Button>
+            )}
+
+            {viewMode === "board" && isDragDisabled && (
+              <span className="ml-auto text-[11px] text-muted-foreground">
+                Drag-and-drop paused while{" "}
+                {isFiltered && sortBy !== "manual"
+                  ? "filters and sorting are active"
+                  : isFiltered
+                    ? "filters are active"
+                    : "sorting is active"}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Board or List Canvas */}
