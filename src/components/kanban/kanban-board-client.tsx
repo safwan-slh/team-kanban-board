@@ -26,6 +26,7 @@ import {
   Check,
   FilterX,
   Kanban,
+  Keyboard,
   List,
   Loader2,
   MoreHorizontal,
@@ -35,11 +36,12 @@ import {
   SlidersHorizontal,
   Tag,
   Trash2,
+  UserCheck,
   X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { BoardActivitySheet } from "@/components/kanban/board-activity-sheet";
 import { BoardListView } from "@/components/kanban/board-list-view";
@@ -49,6 +51,7 @@ import { KanbanColumn } from "@/components/kanban/kanban-column";
 import { ManageLabelsDialog } from "@/components/kanban/manage-labels-dialog";
 import { TaskCard } from "@/components/kanban/task-card";
 import { TaskDetailSheet } from "@/components/kanban/task-detail-sheet";
+import type { TaskQuickActions } from "@/components/kanban/task-quick-menu";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -96,6 +99,10 @@ import {
   type BoardColorKey,
 } from "@/lib/board-colors";
 import { isOverdue } from "@/lib/format";
+import {
+  isEditableTarget,
+  resolveBoardShortcut,
+} from "@/lib/keyboard-shortcuts";
 import { canManageBoards, canManageColumns, canManageLabels } from "@/lib/rbac";
 import {
   flattenAndSortTasks,
@@ -125,6 +132,7 @@ export function KanbanBoardClient({
     useState<ColumnWithTasks | null>(null);
   const isDragging = Boolean(activeDragTask || activeDragColumn);
   const snapshotRef = useRef<BoardPayload | undefined>(undefined);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Filters, View & Sort
   const [search, setSearch] = useState("");
@@ -152,10 +160,12 @@ export function KanbanBoardClient({
   const [newColWip, setNewColWip] = useState("");
   const [editingCol, setEditingCol] = useState<ColumnWithTasks | null>(null);
   const [deletingCol, setDeletingCol] = useState<ColumnWithTasks | null>(null);
+  const [deletingTask, setDeletingTask] = useState<TaskCardItem | null>(null);
   const [editBoardOpen, setEditBoardOpen] = useState(false);
   const [editBoardTitle, setEditBoardTitle] = useState("");
   const [editBoardDesc, setEditBoardDesc] = useState("");
   const [deleteBoardOpen, setDeleteBoardOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -319,6 +329,128 @@ export function KanbanBoardClient({
     onError: (err: Error) => toast.error(err.message),
   });
 
+  const quickUpdateTaskMutation = useMutation({
+    mutationFn: async (input: {
+      taskId: string;
+      priority?: TaskPriority;
+      assigneeId?: string | null;
+      successMessage: string;
+    }) => {
+      const payload: { priority?: TaskPriority; assigneeId?: string | null } =
+        {};
+      if (input.priority !== undefined) payload.priority = input.priority;
+      if (input.assigneeId !== undefined) payload.assigneeId = input.assigneeId;
+
+      const res = await fetch(`/api/tasks/${input.taskId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to update task");
+      return { json, input };
+    },
+    onMutate: async (input) => {
+      await queryClient.cancelQueries({ queryKey: ["board", boardId] });
+      const previous = queryClient.getQueryData<BoardPayload>([
+        "board",
+        boardId,
+      ]);
+
+      if (previous) {
+        const nextAssigneeUser =
+          input.assigneeId === undefined
+            ? undefined
+            : input.assigneeId === null
+              ? null
+              : previous.members.find((m) => m.userId === input.assigneeId)
+                  ?.user ?? null;
+
+        queryClient.setQueryData<BoardPayload>(["board", boardId], {
+          ...previous,
+          columns: previous.columns.map((col) => ({
+            ...col,
+            tasks: col.tasks.map((task) => {
+              if (task.id !== input.taskId) return task;
+              return {
+                ...task,
+                priority: input.priority ?? task.priority,
+                assigneeId:
+                  input.assigneeId !== undefined
+                    ? input.assigneeId
+                    : task.assigneeId,
+                assignee:
+                  nextAssigneeUser !== undefined
+                    ? nextAssigneeUser
+                    : task.assignee,
+              };
+            }),
+          })),
+        });
+      }
+
+      return { previous };
+    },
+    onSuccess: ({ input }) => {
+      toast.success(input.successMessage);
+    },
+    onError: (err: Error, _input, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(["board", boardId], context.previous);
+      }
+      toast.error(err.message);
+    },
+    onSettled: (_data, _error, input) => {
+      queryClient.invalidateQueries({ queryKey: ["board", boardId] });
+      queryClient.invalidateQueries({ queryKey: ["board-activity", boardId] });
+      queryClient.invalidateQueries({ queryKey: ["task", input.taskId] });
+    },
+  });
+
+  const duplicateTaskMutation = useMutation({
+    mutationFn: async (taskId: string) => {
+      const res = await fetch(`/api/tasks/${taskId}/duplicate`, {
+        method: "POST",
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to duplicate task");
+      return json;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["board", boardId] });
+      queryClient.invalidateQueries({ queryKey: ["board-activity", boardId] });
+      queryClient.invalidateQueries({
+        queryKey: ["workspace-boards", workspaceId],
+      });
+      toast.success("Task duplicated");
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const deleteTaskMutation = useMutation({
+    mutationFn: async (taskId: string) => {
+      const res = await fetch(`/api/tasks/${taskId}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to delete task");
+      return taskId;
+    },
+    onSuccess: (deletedTaskId) => {
+      setDeletingTask(null);
+      if (selectedTaskId === deletedTaskId) {
+        setSelectedTaskId(null);
+      }
+      queryClient.invalidateQueries({ queryKey: ["board", boardId] });
+      queryClient.invalidateQueries({ queryKey: ["board-activity", boardId] });
+      queryClient.invalidateQueries({
+        queryKey: ["workspace-boards", workspaceId],
+      });
+      toast.success("Task deleted");
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
   async function handleAddTask(columnId: string, title: string) {
     const res = await fetch(`/api/boards/${boardId}/tasks`, {
       method: "POST",
@@ -424,11 +556,150 @@ export function KanbanBoardClient({
     [displayedColumns, sortBy]
   );
 
-  function openCreateTaskModal(columnId?: string | null, initialTitle = "") {
-    setCreateTaskColumnId(columnId ?? data?.columns[0]?.id ?? null);
-    setCreateTaskInitialTitle(initialTitle);
-    setCreateTaskOpen(true);
-  }
+  const openCreateTaskModal = useCallback(
+    (columnId?: string | null, initialTitle = "") => {
+      setCreateTaskColumnId(columnId ?? data?.columns[0]?.id ?? null);
+      setCreateTaskInitialTitle(initialTitle);
+      setCreateTaskOpen(true);
+    },
+    [data]
+  );
+
+  const hasOpenOverlay = Boolean(
+    selectedTaskId ||
+      createTaskOpen ||
+      activityOpen ||
+      labelsDialogOpen ||
+      addColOpen ||
+      editingCol ||
+      deletingCol ||
+      deletingTask ||
+      editBoardOpen ||
+      deleteBoardOpen ||
+      shortcutsOpen
+  );
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      const action = resolveBoardShortcut(event, {
+        isEditable: isEditableTarget(event.target),
+        hasOpenOverlay,
+      });
+      if (!action) return;
+
+      switch (action.type) {
+        case "new-task": {
+          if (!data || data.columns.length === 0) return;
+          event.preventDefault();
+          openCreateTaskModal(data.columns[0]?.id);
+          break;
+        }
+        case "focus-search": {
+          event.preventDefault();
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+          break;
+        }
+        case "set-view": {
+          event.preventDefault();
+          if (action.view === "board" || action.view === "list") {
+            setViewMode(action.view);
+          } else {
+            toast.info("Calendar view is coming in Phase 3");
+          }
+          break;
+        }
+        case "toggle-shortcuts-help": {
+          event.preventDefault();
+          setShortcutsOpen((prev) => !prev);
+          break;
+        }
+        case "escape": {
+          if (
+            searchInputRef.current &&
+            document.activeElement === searchInputRef.current
+          ) {
+            searchInputRef.current.blur();
+            return;
+          }
+
+          if (event.defaultPrevented || !hasOpenOverlay) return;
+
+          // Let nested popups (dropdowns, selects, popovers) close before dismissing a modal/sheet
+          const hasNestedPopup = Boolean(
+            document.querySelector(
+              '[data-slot="select-content"], [data-slot="dropdown-menu-content"], [data-slot="popover-content"]'
+            )
+          );
+          if (hasNestedPopup) return;
+
+          if (shortcutsOpen) setShortcutsOpen(false);
+          else if (deletingTask) setDeletingTask(null);
+          else if (deletingCol) setDeletingCol(null);
+          else if (deleteBoardOpen) setDeleteBoardOpen(false);
+          else if (editBoardOpen) setEditBoardOpen(false);
+          else if (editingCol) setEditingCol(null);
+          else if (addColOpen) setAddColOpen(false);
+          else if (labelsDialogOpen) setLabelsDialogOpen(false);
+          else if (createTaskOpen) setCreateTaskOpen(false);
+          else if (activityOpen) setActivityOpen(false);
+          else if (selectedTaskId) setSelectedTaskId(null);
+          break;
+        }
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    data,
+    hasOpenOverlay,
+    openCreateTaskModal,
+    shortcutsOpen,
+    deletingTask,
+    deletingCol,
+    deleteBoardOpen,
+    editBoardOpen,
+    editingCol,
+    addColOpen,
+    labelsDialogOpen,
+    createTaskOpen,
+    activityOpen,
+    selectedTaskId,
+  ]);
+
+  const quickActions = useMemo<TaskQuickActions>(
+    () => ({
+      onChangePriority: (taskId, priority) => {
+        const label =
+          priority === "HIGH"
+            ? "High"
+            : priority === "MEDIUM"
+              ? "Medium"
+              : "Low";
+        quickUpdateTaskMutation.mutate({
+          taskId,
+          priority,
+          successMessage: `Priority set to ${label}`,
+        });
+      },
+      onAssignToMe: (taskId, assign) => {
+        if (!data) return;
+        quickUpdateTaskMutation.mutate({
+          taskId,
+          assigneeId: assign ? data.currentUserId : null,
+          successMessage: assign ? "Assigned to you" : "Unassigned from task",
+        });
+      },
+      onDuplicateTask: (taskId) => {
+        duplicateTaskMutation.mutate(taskId);
+      },
+      onRequestDeleteTask: (task) => {
+        setDeletingTask(task);
+      },
+    }),
+    [data, quickUpdateTaskMutation, duplicateTaskMutation]
+  );
 
   function handleMoveTaskColumn(taskId: string, targetColumnId: string) {
     if (!data) return;
@@ -687,6 +958,13 @@ export function KanbanBoardClient({
     (labelFilter !== "ALL" ? 1 : 0) +
     (overdueOnly ? 1 : 0);
 
+  const isMyTasksActive = assigneeFilter === data.currentUserId;
+  const myTasksCount = data.columns.reduce(
+    (sum, col) =>
+      sum + col.tasks.filter((t) => t.assigneeId === data.currentUserId).length,
+    0
+  );
+
   const selectedLabelFilterObj =
     labelFilter === "ALL"
       ? null
@@ -785,6 +1063,7 @@ export function KanbanBoardClient({
             <Button
               size="sm"
               disabled={data.columns.length === 0}
+              title="New task (C)"
               onClick={() => openCreateTaskModal(data.columns[0]?.id)}
             >
               <Plus className="mr-1.5 size-3.5" />
@@ -793,17 +1072,53 @@ export function KanbanBoardClient({
           </div>
         </div>
 
-        {/* Search, Filter Popover, Sort & View Switcher */}
+        {/* Search, My Tasks, Filter Popover, Sort & View Switcher */}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
+              ref={searchInputRef}
               placeholder="Search tasks..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="h-8 pl-8 text-xs"
+              className="h-8 pr-7 pl-8 text-xs"
             />
+            {!search && (
+              <kbd className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border border-border bg-muted px-1 font-mono text-[10px] text-muted-foreground sm:inline-block">
+                /
+              </kbd>
+            )}
           </div>
+
+          <Button
+            type="button"
+            variant={isMyTasksActive ? "secondary" : "outline"}
+            size="sm"
+            aria-pressed={isMyTasksActive}
+            onClick={() =>
+              setAssigneeFilter(isMyTasksActive ? "ALL" : data.currentUserId)
+            }
+            className={cn(
+              "h-8 gap-1.5 text-xs",
+              isMyTasksActive &&
+                "border-foreground/25 bg-foreground text-background hover:bg-foreground/90 hover:text-background"
+            )}
+          >
+            <UserCheck className="size-3.5" />
+            My Tasks
+            {myTasksCount > 0 && (
+              <span
+                className={cn(
+                  "inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-medium",
+                  isMyTasksActive
+                    ? "bg-background/20 text-background"
+                    : "bg-muted text-muted-foreground"
+                )}
+              >
+                {myTasksCount}
+              </span>
+            )}
+          </Button>
 
           <Popover>
             <PopoverTrigger
@@ -1001,33 +1316,49 @@ export function KanbanBoardClient({
             </SelectContent>
           </Select>
 
-          {/* View Switcher */}
-          <div
-            role="group"
-            aria-label="Board view mode"
-            className="ml-auto inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5"
-          >
+          {/* View Switcher & Shortcuts Help */}
+          <div className="ml-auto flex items-center gap-1.5">
+            <div
+              role="group"
+              aria-label="Board view mode"
+              className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5"
+            >
+              <Button
+                type="button"
+                variant={viewMode === "board" ? "secondary" : "ghost"}
+                size="xs"
+                title="Board view (1)"
+                className="h-6 gap-1 px-2 text-xs"
+                onClick={() => setViewMode("board")}
+                aria-pressed={viewMode === "board"}
+              >
+                <Kanban className="size-3.5" />
+                Board
+              </Button>
+              <Button
+                type="button"
+                variant={viewMode === "list" ? "secondary" : "ghost"}
+                size="xs"
+                title="List view (2)"
+                className="h-6 gap-1 px-2 text-xs"
+                onClick={() => setViewMode("list")}
+                aria-pressed={viewMode === "list"}
+              >
+                <List className="size-3.5" />
+                List
+              </Button>
+            </div>
+
             <Button
               type="button"
-              variant={viewMode === "board" ? "secondary" : "ghost"}
-              size="xs"
-              className="h-6 gap-1 px-2 text-xs"
-              onClick={() => setViewMode("board")}
-              aria-pressed={viewMode === "board"}
+              variant="ghost"
+              size="icon-xs"
+              className="size-7 text-muted-foreground hover:text-foreground"
+              title="Keyboard shortcuts (?)"
+              aria-label="Keyboard shortcuts"
+              onClick={() => setShortcutsOpen(true)}
             >
-              <Kanban className="size-3.5" />
-              Board
-            </Button>
-            <Button
-              type="button"
-              variant={viewMode === "list" ? "secondary" : "ghost"}
-              size="xs"
-              className="h-6 gap-1 px-2 text-xs"
-              onClick={() => setViewMode("list")}
-              aria-pressed={viewMode === "list"}
-            >
-              <List className="size-3.5" />
-              List
+              <Keyboard className="size-3.5" />
             </Button>
           </div>
         </div>
@@ -1121,7 +1452,10 @@ export function KanbanBoardClient({
           <BoardListView
             items={listItems}
             columns={data.columns}
+            currentUserId={data.currentUserId}
+            currentUserRole={data.currentUserRole}
             isFiltered={isFiltered}
+            quickActions={quickActions}
             onSelectTask={(taskId) => setSelectedTaskId(taskId)}
             onMoveTaskColumn={handleMoveTaskColumn}
             onOpenNewTask={() => openCreateTaskModal(data.columns[0]?.id)}
@@ -1151,9 +1485,12 @@ export function KanbanBoardClient({
                       key={column.id}
                       column={column}
                       totalTaskCount={totalTaskCount}
+                      currentUserId={data.currentUserId}
+                      currentUserRole={data.currentUserRole}
                       canManageColumns={canCols}
                       isFiltered={isFiltered}
                       isDragDisabled={isDragDisabled}
+                      quickActions={quickActions}
                       onSelectTask={(taskId) => setSelectedTaskId(taskId)}
                       onAddTask={handleAddTask}
                       onOpenCreateTaskModal={openCreateTaskModal}
@@ -1438,6 +1775,83 @@ export function KanbanBoardClient({
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Task AlertDialog (from Quick Card Menu) */}
+      <AlertDialog
+        open={Boolean(deletingTask)}
+        onOpenChange={(open) => !open && setDeletingTask(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete task?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete &quot;{deletingTask?.title}&quot; and
+              all of its subtasks and comments.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() =>
+                deletingTask && deleteTaskMutation.mutate(deletingTask.id)
+              }
+            >
+              Delete Task
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Keyboard Shortcuts Dialog */}
+      <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <Keyboard className="size-4" />
+              Keyboard Shortcuts
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2 py-1 text-xs">
+            {[
+              { keys: ["C"], label: "Create new task" },
+              { keys: ["/"], label: "Focus search input" },
+              { keys: ["1"], label: "Switch to Board view" },
+              { keys: ["2"], label: "Switch to List view" },
+              { keys: ["3"], label: "Calendar view (Phase 3)" },
+              { keys: ["?"], label: "Toggle shortcuts help" },
+              { keys: ["Esc"], label: "Close modal / blur search" },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="flex items-center justify-between border-b border-border/50 py-1.5 last:border-b-0"
+              >
+                <span className="text-muted-foreground">{item.label}</span>
+                <div className="flex items-center gap-1">
+                  {item.keys.map((k) => (
+                    <kbd
+                      key={k}
+                      className="inline-flex min-w-6 items-center justify-center rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground"
+                    >
+                      {k}
+                    </kbd>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShortcutsOpen(false)}
+            >
+              Close
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

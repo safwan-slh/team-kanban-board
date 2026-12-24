@@ -5,7 +5,12 @@ import { CSS } from "@dnd-kit/utilities";
 import { AlignLeft, Calendar, MessageSquare } from "lucide-react";
 import { LabelBadge } from "@/components/kanban/label-badge";
 import { PriorityBadge } from "@/components/kanban/priority-badge";
+import {
+  TaskQuickMenu,
+  type TaskQuickActions,
+} from "@/components/kanban/task-quick-menu";
 import { UserAvatar } from "@/components/user-avatar";
+import type { WorkspaceRole } from "@/generated/prisma/enums";
 import { formatDueDate, isOverdue } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { TaskCardItem } from "@/types/kanban";
@@ -15,6 +20,9 @@ interface TaskCardProps {
   disabled?: boolean;
   onSelect: (taskId: string) => void;
   isOverlay?: boolean;
+  currentUserId?: string;
+  currentUserRole?: WorkspaceRole;
+  quickActions?: TaskQuickActions;
 }
 
 export function TaskCard({
@@ -22,6 +30,9 @@ export function TaskCard({
   disabled = false,
   onSelect,
   isOverlay = false,
+  currentUserId,
+  currentUserRole,
+  quickActions,
 }: TaskCardProps) {
   const {
     attributes,
@@ -67,19 +78,30 @@ export function TaskCard({
     >
       <div className="mb-2 flex items-center justify-between gap-2">
         <PriorityBadge priority={task.priority} />
-        {task.dueDate && (
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium",
-              overdue
-                ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
-                : "text-muted-foreground"
-            )}
-          >
-            <Calendar className="size-3" />
-            {formatDueDate(task.dueDate)}
-          </span>
-        )}
+        <div className="flex items-center gap-1">
+          {task.dueDate && (
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium",
+                overdue
+                  ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                  : "text-muted-foreground"
+              )}
+            >
+              <Calendar className="size-3" />
+              {formatDueDate(task.dueDate)}
+            </span>
+          )}
+          {!isOverlay && quickActions && currentUserId && currentUserRole && (
+            <TaskQuickMenu
+              task={task}
+              currentUserId={currentUserId}
+              currentUserRole={currentUserRole}
+              actions={quickActions}
+              className="transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+            />
+          )}
+        </div>
       </div>
 
       <p className="text-sm font-medium leading-snug text-card-foreground">

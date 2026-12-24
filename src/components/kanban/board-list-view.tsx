@@ -9,6 +9,10 @@ import {
 } from "lucide-react";
 import { LabelBadge } from "@/components/kanban/label-badge";
 import { PriorityBadge } from "@/components/kanban/priority-badge";
+import {
+  TaskQuickMenu,
+  type TaskQuickActions,
+} from "@/components/kanban/task-quick-menu";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -18,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { UserAvatar } from "@/components/user-avatar";
+import type { WorkspaceRole } from "@/generated/prisma/enums";
 import { getBoardColor } from "@/lib/board-colors";
 import { formatDueDate, isOverdue } from "@/lib/format";
 import type { FlattenedTaskItem } from "@/lib/task-sort";
@@ -27,7 +32,10 @@ import type { ColumnWithTasks } from "@/types/kanban";
 interface BoardListViewProps {
   items: FlattenedTaskItem[];
   columns: ColumnWithTasks[];
+  currentUserId: string;
+  currentUserRole: WorkspaceRole;
   isFiltered: boolean;
+  quickActions: TaskQuickActions;
   onSelectTask: (taskId: string) => void;
   onMoveTaskColumn: (taskId: string, targetColumnId: string) => void;
   onOpenNewTask: () => void;
@@ -36,7 +44,10 @@ interface BoardListViewProps {
 export function BoardListView({
   items,
   columns,
+  currentUserId,
+  currentUserRole,
   isFiltered,
+  quickActions,
   onSelectTask,
   onMoveTaskColumn,
   onOpenNewTask,
@@ -73,6 +84,9 @@ export function BoardListView({
               <th className="w-32 px-4 py-2.5">Priority</th>
               <th className="w-48 px-4 py-2.5">Assignee</th>
               <th className="w-36 px-4 py-2.5">Due Date</th>
+              <th className="w-12 px-2 py-2.5 text-right">
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/70">
@@ -230,6 +244,21 @@ export function BoardListView({
                     ) : (
                       <span className="text-xs text-muted-foreground/60">—</span>
                     )}
+                  </td>
+
+                  <td
+                    className="px-2 py-2.5 text-right"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="inline-flex justify-end">
+                      <TaskQuickMenu
+                        task={task}
+                        currentUserId={currentUserId}
+                        currentUserRole={currentUserRole}
+                        actions={quickActions}
+                        className="transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+                      />
+                    </div>
                   </td>
                 </tr>
               );
