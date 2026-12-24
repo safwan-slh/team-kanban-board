@@ -197,11 +197,6 @@ export default function InviteAcceptPage() {
                     This invitation is {inv.status.toLowerCase()} and can no
                     longer be accepted.
                   </div>
-                ) : inv.isAlreadyMember ? (
-                  <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-emerald-700 dark:text-emerald-300">
-                    <CheckCircle2 className="size-4 shrink-0" />
-                    <span>You are already a member of this workspace.</span>
-                  </div>
                 ) : inv.emailMismatch ? (
                   <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
                     You are signed in as{" "}
@@ -210,6 +205,11 @@ export default function InviteAcceptPage() {
                     </span>
                     , but this invitation was sent to{" "}
                     <span className="font-medium">{inv.email}</span>.
+                  </div>
+                ) : inv.isAlreadyMember ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-emerald-700 dark:text-emerald-300">
+                    <CheckCircle2 className="size-4 shrink-0" />
+                    <span>You are already a member of this workspace.</span>
                   </div>
                 ) : (
                   <p className="text-xs text-muted-foreground">
@@ -225,15 +225,7 @@ export default function InviteAcceptPage() {
               </CardContent>
 
               <CardFooter className="flex flex-col gap-2">
-                {inv.isAlreadyMember ? (
-                  <Button
-                    className="w-full"
-                    nativeButton={false}
-                    render={<Link href={`/workspaces/${inv.workspace.id}`} />}
-                  >
-                    Open Workspace
-                  </Button>
-                ) : !isValid ? (
+                {!isValid ? (
                   <Button
                     variant="outline"
                     className="w-full"
@@ -243,13 +235,33 @@ export default function InviteAcceptPage() {
                     Back to Workspaces
                   </Button>
                 ) : session && inv.emailMismatch ? (
+                  <div className="grid w-full gap-2">
+                    <Button
+                      variant="outline"
+                      className="w-full"
+                      onClick={handleSwitchAccount}
+                    >
+                      <LogOut className="mr-2 size-4" />
+                      Sign Out &amp; Switch Account
+                    </Button>
+                    {inv.isAlreadyMember && (
+                      <Button
+                        variant="ghost"
+                        className="w-full"
+                        nativeButton={false}
+                        render={<Link href={`/workspaces/${inv.workspace.id}`} />}
+                      >
+                        Open Workspace Anyway
+                      </Button>
+                    )}
+                  </div>
+                ) : inv.isAlreadyMember ? (
                   <Button
-                    variant="outline"
                     className="w-full"
-                    onClick={handleSwitchAccount}
+                    nativeButton={false}
+                    render={<Link href={`/workspaces/${inv.workspace.id}`} />}
                   >
-                    <LogOut className="mr-2 size-4" />
-                    Sign Out &amp; Switch Account
+                    Open Workspace
                   </Button>
                 ) : session ? (
                   <div className="grid w-full gap-2">

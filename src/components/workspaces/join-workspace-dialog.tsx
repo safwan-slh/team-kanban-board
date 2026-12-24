@@ -263,6 +263,16 @@ export function JoinWorkspaceDialog({
                     This invitation is {preview.status.toLowerCase()} and cannot
                     be accepted.
                   </p>
+                ) : preview.emailMismatch ? (
+                  <p className="text-xs text-destructive">
+                    This invitation is restricted to{" "}
+                    <span className="font-medium">{preview.email}</span> (you
+                    are signed in as{" "}
+                    <span className="font-medium">
+                      {preview.currentUserEmail}
+                    </span>
+                    ).
+                  </p>
                 ) : preview.isAlreadyMember ? (
                   <div className="flex items-center justify-between gap-2 text-xs text-emerald-700 dark:text-emerald-300">
                     <span className="flex items-center gap-1.5">
@@ -280,16 +290,6 @@ export function JoinWorkspaceDialog({
                       Open
                     </Button>
                   </div>
-                ) : preview.emailMismatch ? (
-                  <p className="text-xs text-destructive">
-                    This invitation is restricted to{" "}
-                    <span className="font-medium">{preview.email}</span> (you
-                    are signed in as{" "}
-                    <span className="font-medium">
-                      {preview.currentUserEmail}
-                    </span>
-                    ).
-                  </p>
                 ) : (
                   <p className="text-xs text-muted-foreground">
                     Expires on{" "}
