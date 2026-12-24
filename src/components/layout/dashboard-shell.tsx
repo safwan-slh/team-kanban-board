@@ -16,6 +16,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Search,
   Settings,
   User as UserIcon,
   Users,
@@ -30,6 +31,7 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
+import { GlobalQuickSwitcher } from "@/components/layout/global-quick-switcher";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
@@ -165,6 +167,7 @@ export function DashboardShell({
   );
   const [createBoardOpen, setCreateBoardOpen] = useState(false);
   const [boardsExpanded, setBoardsExpanded] = useState(true);
+  const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
 
   const sidebarCollapsed = useSyncExternalStore(
     subscribeSidebarCollapsed,
@@ -178,29 +181,42 @@ export function DashboardShell({
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const isEditable = Boolean(
+        target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.isContentEditable)
+      );
+
       if (
         (e.metaKey || e.ctrlKey) &&
         !e.altKey &&
         !e.shiftKey &&
         e.key.toLowerCase() === "b"
       ) {
-        const target = e.target as HTMLElement | null;
-        if (
-          target &&
-          (target.tagName === "INPUT" ||
-            target.tagName === "TEXTAREA" ||
-            target.isContentEditable)
-        ) {
-          return;
-        }
+        if (isEditable) return;
         e.preventDefault();
         toggleSidebar();
+        return;
+      }
+
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "k"
+      ) {
+        // On board pages, KanbanBoardClient owns Cmd+K for its board command palette.
+        if (params?.boardId) return;
+        e.preventDefault();
+        setQuickSwitcherOpen((prev) => !prev);
       }
     }
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [toggleSidebar]);
+  }, [params?.boardId, toggleSidebar]);
 
   const workspacesQuery = useQuery<{
     workspaces: WorkspaceSummary[];
@@ -472,6 +488,33 @@ export function DashboardShell({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+
+          <SidebarTooltip label="Quick Switcher (⌘K)" enabled={isCollapsed}>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                setQuickSwitcherOpen(true);
+              }}
+              aria-label="Open quick switcher"
+              className={cn(
+                "mt-2 flex items-center rounded-md border border-border/70 bg-background/60 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-background hover:text-foreground",
+                isCollapsed
+                  ? "size-9 justify-center"
+                  : "h-8 w-full justify-between px-2.5"
+              )}
+            >
+              <span className="flex items-center gap-2">
+                <Search className="size-3.5 shrink-0" />
+                {!isCollapsed && <span>Search...</span>}
+              </span>
+              {!isCollapsed && (
+                <kbd className="rounded border border-border/80 bg-muted/60 px-1 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
+                  ⌘K
+                </kbd>
+              )}
+            </button>
+          </SidebarTooltip>
         </div>
 
         <Separator />
@@ -1023,6 +1066,20 @@ export function DashboardShell({
         onOpenChange={setJoinWsOpen}
         pendingInvitations={pendingInvitations}
         defaultTab={joinDefaultTab}
+      />
+      <GlobalQuickSwitcher
+        open={quickSwitcherOpen}
+        onOpenChange={setQuickSwitcherOpen}
+        workspaces={workspaces}
+        activeWorkspaceId={activeWorkspaceId}
+        boards={boards}
+        canCreateBoard={Boolean(activeRole && canManageBoards(activeRole))}
+        onCreateBoard={() => setCreateBoardOpen(true)}
+        onCreateWorkspace={() => setCreateWsOpen(true)}
+        onJoinWorkspace={() => {
+          setJoinDefaultTab(pendingInvitations.length > 0 ? "email" : "link");
+          setJoinWsOpen(true);
+        }}
       />
       </div>
     </TooltipProvider>
