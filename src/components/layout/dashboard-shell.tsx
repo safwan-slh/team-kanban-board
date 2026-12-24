@@ -622,42 +622,127 @@ export function DashboardShell({
               </div>
             </div>
           ) : (
-            <div className="space-y-1">
-              {!isCollapsed && (
-                <div className="flex items-center justify-between px-2">
-                  <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                    MAIN MENU
-                  </p>
-                </div>
+            <div className={cn("space-y-5", isCollapsed && "space-y-3")}>
+              <div className="space-y-1">
+                {!isCollapsed && (
+                  <div className="flex items-center justify-between px-2">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Main Menu
+                    </p>
+                  </div>
+                )}
+                <SidebarTooltip label="Workspaces" enabled={isCollapsed}>
+                  <Link
+                    href="/workspaces"
+                    onClick={() => setMobileOpen(false)}
+                    className={cn(
+                      "flex items-center rounded-md text-sm transition-colors",
+                      isCollapsed
+                        ? "size-9 justify-center"
+                        : "justify-between gap-2 px-2 py-1.5",
+                      pathname === "/workspaces"
+                        ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                        : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                    )}
+                  >
+                    <span className="flex items-center gap-2">
+                      <LayoutGrid className="size-4 shrink-0" />
+                      {!isCollapsed && <span>Workspaces</span>}
+                    </span>
+                    {!isCollapsed && pendingInvitations.length > 0 && (
+                      <Badge
+                        variant="secondary"
+                        className="h-4 border-blue-500/30 bg-blue-500/10 px-1.5 text-[10px] tabular-nums text-blue-700 dark:text-blue-300"
+                      >
+                        {pendingInvitations.length}
+                      </Badge>
+                    )}
+                  </Link>
+                </SidebarTooltip>
+              </div>
+
+              {workspaces.length > 0 && (
+                <>
+                  <Separator />
+
+                  <div className="space-y-1">
+                    {!isCollapsed ? (
+                      <div className="flex items-center justify-between px-2">
+                        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                          Your Workspaces
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setCreateWsOpen(true)}
+                          className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                          title="New Workspace"
+                        >
+                          <Plus className="size-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <SidebarTooltip
+                        label="New Workspace"
+                        enabled={isCollapsed}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setCreateWsOpen(true)}
+                          className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                          aria-label="New Workspace"
+                        >
+                          <Plus className="size-4" />
+                        </button>
+                      </SidebarTooltip>
+                    )}
+
+                    {workspaces.map((ws) => {
+                      const accent = getWorkspaceAccent(ws.id);
+                      const monogram = getWorkspaceMonogram(ws.name);
+                      return (
+                        <SidebarTooltip
+                          key={ws.id}
+                          label={`${ws.name} (${ws.boardCount} ${ws.boardCount === 1 ? "board" : "boards"})`}
+                          enabled={isCollapsed}
+                        >
+                          <Link
+                            href={`/workspaces/${ws.id}`}
+                            onClick={() => setMobileOpen(false)}
+                            className={cn(
+                              "flex items-center rounded-md text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-foreground",
+                              isCollapsed
+                                ? "size-9 justify-center"
+                                : "justify-between gap-2 px-2 py-1.5"
+                            )}
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <span
+                                className={cn(
+                                  "flex shrink-0 items-center justify-center rounded border font-semibold tracking-tight",
+                                  isCollapsed
+                                    ? "size-6 text-[10px]"
+                                    : "size-5 text-[10px]",
+                                  accent.badgeClass
+                                )}
+                              >
+                                {monogram}
+                              </span>
+                              {!isCollapsed && (
+                                <span className="truncate">{ws.name}</span>
+                              )}
+                            </span>
+                            {!isCollapsed && (
+                              <span className="text-[11px] tabular-nums text-muted-foreground">
+                                {ws.boardCount}
+                              </span>
+                            )}
+                          </Link>
+                        </SidebarTooltip>
+                      );
+                    })}
+                  </div>
+                </>
               )}
-              <SidebarTooltip label="Workspaces" enabled={isCollapsed}>
-                <Link
-                  href="/workspaces"
-                  onClick={() => setMobileOpen(false)}
-                  className={cn(
-                    "flex items-center rounded-md text-sm transition-colors",
-                    isCollapsed
-                      ? "size-9 justify-center"
-                      : "justify-between gap-2 px-2 py-1.5",
-                    pathname === "/workspaces"
-                      ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                      : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
-                  )}
-                >
-                  <span className="flex items-center gap-2">
-                    <LayoutGrid className="size-4 shrink-0" />
-                    {!isCollapsed && <span>Workspaces</span>}
-                  </span>
-                  {!isCollapsed && pendingInvitations.length > 0 && (
-                    <Badge
-                      variant="secondary"
-                      className="h-4 border-blue-500/30 bg-blue-500/10 px-1.5 text-[10px] tabular-nums text-blue-700 dark:text-blue-300"
-                    >
-                      {pendingInvitations.length}
-                    </Badge>
-                  )}
-                </Link>
-              </SidebarTooltip>
             </div>
           )}
         </ScrollArea>
