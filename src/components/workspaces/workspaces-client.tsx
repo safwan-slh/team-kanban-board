@@ -2,7 +2,6 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowRight,
   ArrowUpDown,
   Clock,
   FolderKanban,
@@ -22,7 +21,6 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
@@ -424,8 +422,8 @@ export function WorkspacesClient() {
                 className="group block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Card className="flex h-full flex-col justify-between border-border/80 transition-all hover:border-foreground/30 hover:shadow-sm">
-                  <CardHeader className="pb-3">
-                    <div className="flex items-start justify-between gap-3">
+                  <CardHeader>
+                    <div className="flex items-center justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-3">
                         <div
                           className={cn(
@@ -435,15 +433,9 @@ export function WorkspacesClient() {
                         >
                           {monogram}
                         </div>
-                        <div className="min-w-0">
-                          <CardTitle className="truncate text-base group-hover:text-foreground">
-                            {ws.name}
-                          </CardTitle>
-                          <p className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-                            <Clock className="size-3" />
-                            Updated {updatedLabel}
-                          </p>
-                        </div>
+                        <CardTitle className="truncate text-base">
+                          {ws.name}
+                        </CardTitle>
                       </div>
                       <Badge variant="secondary" className="shrink-0 text-[10px]">
                         {ws.role}
@@ -451,22 +443,22 @@ export function WorkspacesClient() {
                     </div>
                   </CardHeader>
 
-                  <CardFooter className="flex items-center justify-between border-t border-border/60 pt-3 text-xs text-muted-foreground">
-                    <CardDescription className="flex items-center gap-3.5 text-xs">
+                  <CardFooter className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <div className="flex items-center gap-3">
                       <span className="flex items-center gap-1">
-                        <FolderKanban className="size-3.5" />
+                        <FolderKanban className="size-3" />
                         {ws.boardCount}{" "}
                         {ws.boardCount === 1 ? "board" : "boards"}
                       </span>
                       <span className="flex items-center gap-1">
-                        <Users className="size-3.5" />
+                        <Users className="size-3" />
                         {ws.memberCount}{" "}
                         {ws.memberCount === 1 ? "member" : "members"}
                       </span>
-                    </CardDescription>
-                    <span className="inline-flex items-center gap-1 font-medium text-foreground/80 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground">
-                      Open
-                      <ArrowRight className="size-3.5" />
+                    </div>
+                    <span className="flex items-center gap-1">
+                      <Clock className="size-3" />
+                      Updated {updatedLabel}
                     </span>
                   </CardFooter>
                 </Card>

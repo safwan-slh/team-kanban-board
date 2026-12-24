@@ -632,9 +632,6 @@ export default function WorkspaceOverviewPage() {
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {filteredBoards.map((board) => {
-                const completed = board.completedTaskCount ?? 0;
-                const rate = getBoardCompletionRate(completed, board.taskCount);
-
                 return (
                   <Card
                     key={board.id}
