@@ -69,6 +69,12 @@ import { CreateBoardDialog } from "@/components/workspaces/create-board-dialog";
 import { JoinWorkspaceDialog } from "@/components/workspaces/join-workspace-dialog";
 import { signOut } from "@/lib/auth-client";
 import { canManageBoards } from "@/lib/rbac";
+import {
+  getSidebarCollapsedServerSnapshot,
+  getSidebarCollapsedSnapshot,
+  setSidebarCollapsedPreference,
+  subscribeSidebarCollapsed,
+} from "@/lib/sidebar-store";
 import { cn } from "@/lib/utils";
 import {
   getWorkspaceAccent,
@@ -90,39 +96,6 @@ interface DashboardShellProps {
   initialWorkspaces: WorkspaceSummary[];
   initialPendingInvitations: PendingUserInvitation[];
   children: ReactNode;
-}
-
-const SIDEBAR_STORAGE_KEY = "linearboard.sidebar.collapsed";
-const SIDEBAR_CHANGE_EVENT = "linearboard:sidebar-collapsed-change";
-
-function subscribeSidebarCollapsed(callback: () => void) {
-  window.addEventListener("storage", callback);
-  window.addEventListener(SIDEBAR_CHANGE_EVENT, callback);
-  return () => {
-    window.removeEventListener("storage", callback);
-    window.removeEventListener(SIDEBAR_CHANGE_EVENT, callback);
-  };
-}
-
-function getSidebarCollapsedSnapshot(): boolean {
-  try {
-    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true";
-  } catch {
-    return false;
-  }
-}
-
-function getSidebarCollapsedServerSnapshot(): boolean {
-  return false;
-}
-
-function setSidebarCollapsedPreference(next: boolean) {
-  try {
-    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
-  } catch {
-    // Ignore storage errors (private browsing / quota)
-  }
-  window.dispatchEvent(new Event(SIDEBAR_CHANGE_EVENT));
 }
 
 function SidebarTooltip({
@@ -294,8 +267,8 @@ export function DashboardShell({
       { label: "Workspaces", href: "/workspaces" },
     ];
 
-    if (pathname === "/profile") {
-      items.push({ label: "Profile" });
+    if (pathname === "/settings" || pathname === "/profile") {
+      items.push({ label: "Settings" });
       return items;
     }
 
@@ -814,7 +787,7 @@ export function DashboardShell({
         {/* Bottom User Menu */}
         <div
           className={cn(
-            "flex items-center gap-2 p-3",
+            "flex items-center gap-1.5 p-3",
             isCollapsed ? "flex-col px-2" : "justify-between"
           )}
         >
@@ -825,7 +798,7 @@ export function DashboardShell({
                   <Button
                     variant="ghost"
                     className={cn(
-                      "h-auto text-left",
+                      "h-auto min-w-0 text-left",
                       isCollapsed
                         ? "size-9 justify-center p-0"
                         : "flex-1 justify-start gap-2.5 px-2 py-1.5"
@@ -853,11 +826,11 @@ export function DashboardShell({
               <DropdownMenuItem
                 onClick={() => {
                   setMobileOpen(false);
-                  router.push("/profile");
+                  router.push("/settings");
                 }}
               >
                 <UserIcon className="mr-2 size-3.5" />
-                Profile Settings
+                Settings
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => {
@@ -876,7 +849,44 @@ export function DashboardShell({
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <ThemeToggle />
+          <div
+            className={cn(
+              "flex shrink-0 items-center gap-0.5",
+              isCollapsed && "flex-col gap-1"
+            )}
+          >
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    nativeButton={false}
+                    className={cn(
+                      "text-muted-foreground hover:text-foreground",
+                      pathname === "/settings" &&
+                        "bg-sidebar-accent text-sidebar-accent-foreground"
+                    )}
+                    render={
+                      <Link
+                        href="/settings"
+                        onClick={() => setMobileOpen(false)}
+                        aria-label="Settings"
+                      />
+                    }
+                  />
+                }
+              >
+                <Settings className="size-4" />
+              </TooltipTrigger>
+              <TooltipContent
+                side={isCollapsed ? "right" : "top"}
+                sideOffset={6}
+              >
+                Settings
+              </TooltipContent>
+            </Tooltip>
+          </div>
         </div>
       </div>
     );

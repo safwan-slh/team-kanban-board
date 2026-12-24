@@ -157,12 +157,13 @@ export function GlobalQuickSwitcher({
         onSelect: () => router.push("/workspaces"),
       },
       {
-        id: "nav-profile",
+        id: "nav-settings-app",
         group: "Navigation",
-        title: "Profile Settings",
-        keywords: "profile account avatar user settings",
+        title: "Settings",
+        subtitle: "Profile, appearance & preferences",
+        keywords: "settings profile appearance preferences theme account",
         icon: <UserIcon className="size-4 text-muted-foreground" />,
-        onSelect: () => router.push("/profile"),
+        onSelect: () => router.push("/settings"),
       }
     );
 
