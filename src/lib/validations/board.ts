@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { BOARD_COLOR_KEYS } from "@/lib/board-colors";
+import { BOARD_TEMPLATE_KEYS } from "@/lib/board-templates";
 
 export const boardColorSchema = z.enum(BOARD_COLOR_KEYS);
+export const boardTemplateSchema = z.enum(BOARD_TEMPLATE_KEYS);
 
 export const wipLimitSchema = z
   .number()
@@ -22,6 +24,7 @@ export const createBoardSchema = z.object({
     .max(300, "Description must be at most 300 characters")
     .optional()
     .or(z.literal("")),
+  template: boardTemplateSchema.optional(),
 });
 
 export const updateBoardSchema = z.object({

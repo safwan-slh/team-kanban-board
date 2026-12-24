@@ -49,6 +49,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { UserAvatar } from "@/components/user-avatar";
+import { CreateBoardDialog } from "@/components/workspaces/create-board-dialog";
 import { JoinWorkspaceDialog } from "@/components/workspaces/join-workspace-dialog";
 import { signOut } from "@/lib/auth-client";
 import { canManageBoards } from "@/lib/rbac";
@@ -91,8 +92,6 @@ export function DashboardShell({
     "link"
   );
   const [createBoardOpen, setCreateBoardOpen] = useState(false);
-  const [boardTitle, setBoardTitle] = useState("");
-  const [boardDescription, setBoardDescription] = useState("");
 
   const workspacesQuery = useQuery<{
     workspaces: WorkspaceSummary[];
@@ -160,31 +159,6 @@ export function DashboardShell({
       setWsName("");
       toast.success(`Workspace "${ws.name}" created`);
       router.push(`/workspaces/${ws.id}`);
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
-  const createBoardMutation = useMutation({
-    mutationFn: async (input: { title: string; description: string }) => {
-      const res = await fetch(`/api/workspaces/${activeWorkspaceId}/boards`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to create board");
-      return data.board as { id: string; title: string };
-    },
-    onSuccess: (board) => {
-      queryClient.invalidateQueries({
-        queryKey: ["workspace-boards", activeWorkspaceId],
-      });
-      queryClient.invalidateQueries({ queryKey: ["workspaces"] });
-      setCreateBoardOpen(false);
-      setBoardTitle("");
-      setBoardDescription("");
-      toast.success(`Board "${board.title}" created`);
-      router.push(`/workspaces/${activeWorkspaceId}/boards/${board.id}`);
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -684,66 +658,13 @@ export function DashboardShell({
       </Dialog>
 
       {/* Create Board Dialog */}
-      <Dialog open={createBoardOpen} onOpenChange={setCreateBoardOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Create Board</DialogTitle>
-            <DialogDescription>
-              Default columns (To Do, In Progress, Review, Done) will be created
-              automatically.
-            </DialogDescription>
-          </DialogHeader>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (boardTitle.trim().length < 2) {
-                toast.error("Board title must be at least 2 characters");
-                return;
-              }
-              createBoardMutation.mutate({
-                title: boardTitle.trim(),
-                description: boardDescription.trim(),
-              });
-            }}
-            className="space-y-4"
-          >
-            <div className="space-y-1.5">
-              <Label htmlFor="sidebar-board-title">Board Title</Label>
-              <Input
-                id="sidebar-board-title"
-                placeholder="e.g. Q1 Sprint"
-                value={boardTitle}
-                onChange={(e) => setBoardTitle(e.target.value)}
-                autoFocus
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="sidebar-board-desc">Description (optional)</Label>
-              <Input
-                id="sidebar-board-desc"
-                placeholder="What is this board tracking?"
-                value={boardDescription}
-                onChange={(e) => setBoardDescription(e.target.value)}
-              />
-            </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setCreateBoardOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={createBoardMutation.isPending}>
-                {createBoardMutation.isPending ? (
-                  <Loader2 className="mr-2 size-4 animate-spin" />
-                ) : null}
-                Create Board
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {activeWorkspaceId && (
+        <CreateBoardDialog
+          workspaceId={activeWorkspaceId}
+          open={createBoardOpen}
+          onOpenChange={setCreateBoardOpen}
+        />
+      )}
       <JoinWorkspaceDialog
         open={joinWsOpen}
         onOpenChange={setJoinWsOpen}

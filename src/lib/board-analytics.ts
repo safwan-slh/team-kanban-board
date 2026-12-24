@@ -53,7 +53,9 @@ export interface BoardAnalytics {
  * Prefers columns matching common completion names ("Done", "Completed", etc.),
  * falling back to the final column when a board has 2+ columns.
  */
-export function resolveDoneColumnIds(columns: ColumnWithTasks[]): Set<string> {
+export function resolveDoneColumnIds(
+  columns: Array<{ id: string; title: string; position: number }>
+): Set<string> {
   if (columns.length === 0) return new Set();
 
   const ordered = [...columns].sort((a, b) => a.position - b.position);

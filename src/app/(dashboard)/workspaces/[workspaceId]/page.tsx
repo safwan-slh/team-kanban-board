@@ -2,19 +2,31 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Activity,
+  AlertTriangle,
   ArrowRight,
+  ArrowUpDown,
+  Calendar,
+  CheckCircle2,
+  CheckSquare,
+  Clock,
   Columns3,
   FolderKanban,
+  ListTodo,
   Loader2,
   MoreHorizontal,
   Pencil,
   Plus,
+  Search,
+  Settings,
   Trash2,
+  UserCheck,
   Users,
+  X,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useParams } from "next/navigation";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -39,7 +51,6 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -52,21 +63,71 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import type { WorkspaceRole } from "@/generated/prisma/enums";
-import { canManageBoards } from "@/lib/rbac";
-import type { BoardSummary } from "@/types/kanban";
+import { UserAvatar } from "@/components/user-avatar";
+import { CreateBoardDialog } from "@/components/workspaces/create-board-dialog";
+import type { TaskPriority, WorkspaceRole } from "@/generated/prisma/enums";
+import { getBoardColor } from "@/lib/board-colors";
+import {
+  formatActivityMessage,
+  formatDueDate,
+  formatRelativeTime,
+  isOverdue,
+} from "@/lib/format";
+import { canEditWorkspace, canManageBoards } from "@/lib/rbac";
+import { cn } from "@/lib/utils";
+import {
+  filterAndSortBoards,
+  getBoardCompletionRate,
+  getWorkspaceAccent,
+  getWorkspaceMonogram,
+  type BoardSortOption,
+} from "@/lib/workspace-utils";
+import type { BoardSummary, WorkspaceOverviewPayload } from "@/types/kanban";
+
+const BOARD_SORT_LABELS: Record<BoardSortOption, string> = {
+  updated: "Recently Updated",
+  name: "Name (A–Z)",
+  tasks: "Most Tasks",
+  progress: "Highest Progress",
+};
+
+const PRIORITY_STYLES: Record<
+  TaskPriority,
+  { label: string; className: string }
+> = {
+  HIGH: {
+    label: "High",
+    className:
+      "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300",
+  },
+  MEDIUM: {
+    label: "Medium",
+    className:
+      "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  },
+  LOW: {
+    label: "Low",
+    className:
+      "border-slate-500/30 bg-slate-500/10 text-slate-700 dark:text-slate-300",
+  },
+};
 
 export default function WorkspaceOverviewPage() {
   const params = useParams<{ workspaceId: string }>();
-  const router = useRouter();
   const queryClient = useQueryClient();
   const workspaceId = params.workspaceId;
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+  const [boardSearch, setBoardSearch] = useState("");
+  const [boardSort, setBoardSort] = useState<BoardSortOption>("updated");
 
   const [editingBoard, setEditingBoard] = useState<BoardSummary | null>(null);
   const [editTitle, setEditTitle] = useState("");
@@ -96,29 +157,14 @@ export default function WorkspaceOverviewPage() {
     },
   });
 
-  const createMutation = useMutation({
-    mutationFn: async (input: { title: string; description: string }) => {
-      const res = await fetch(`/api/workspaces/${workspaceId}/boards`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to create board");
-      return json.board as { id: string; title: string };
+  const overviewQuery = useQuery<WorkspaceOverviewPayload>({
+    queryKey: ["workspace-overview", workspaceId],
+    queryFn: async () => {
+      const res = await fetch(`/api/workspaces/${workspaceId}/overview`);
+      if (!res.ok) throw new Error("Failed to load workspace overview");
+      return res.json();
     },
-    onSuccess: (board) => {
-      queryClient.invalidateQueries({
-        queryKey: ["workspace-boards", workspaceId],
-      });
-      queryClient.invalidateQueries({ queryKey: ["workspaces"] });
-      setCreateOpen(false);
-      setTitle("");
-      setDescription("");
-      toast.success(`Board "${board.title}" created`);
-      router.push(`/workspaces/${workspaceId}/boards/${board.id}`);
-    },
-    onError: (err: Error) => toast.error(err.message),
+    refetchInterval: 15000,
   });
 
   const updateMutation = useMutation({
@@ -143,6 +189,9 @@ export default function WorkspaceOverviewPage() {
       queryClient.invalidateQueries({
         queryKey: ["workspace-boards", workspaceId],
       });
+      queryClient.invalidateQueries({
+        queryKey: ["workspace-overview", workspaceId],
+      });
       setEditingBoard(null);
       toast.success("Board updated");
     },
@@ -160,6 +209,9 @@ export default function WorkspaceOverviewPage() {
       queryClient.invalidateQueries({
         queryKey: ["workspace-boards", workspaceId],
       });
+      queryClient.invalidateQueries({
+        queryKey: ["workspace-overview", workspaceId],
+      });
       queryClient.invalidateQueries({ queryKey: ["workspaces"] });
       setDeletingBoard(null);
       toast.success("Board deleted");
@@ -168,39 +220,79 @@ export default function WorkspaceOverviewPage() {
   });
 
   const workspace = wsQuery.data?.workspace;
-  const boards = boardsQuery.data?.boards ?? [];
+  const boards = useMemo(
+    () => boardsQuery.data?.boards ?? [],
+    [boardsQuery.data?.boards]
+  );
   const role = boardsQuery.data?.currentUserRole ?? workspace?.role;
   const canManage = role ? canManageBoards(role) : false;
+  const canEdit = role ? canEditWorkspace(role) : false;
+
+  const filteredBoards = useMemo(
+    () =>
+      filterAndSortBoards(boards, {
+        search: boardSearch,
+        sort: boardSort,
+      }),
+    [boards, boardSearch, boardSort]
+  );
+
+  const stats = overviewQuery.data?.stats;
+  const myTasks = overviewQuery.data?.myTasks ?? [];
+  const recentActivities = overviewQuery.data?.recentActivities ?? [];
+
+  const accent = getWorkspaceAccent(workspaceId);
+  const monogram = getWorkspaceMonogram(workspace?.name ?? "WS");
 
   if (wsQuery.isLoading || boardsQuery.isLoading) {
     return (
-      <div className="mx-auto w-full max-w-5xl space-y-6 p-6 sm:p-8">
-        <Skeleton className="h-9 w-64" />
+      <div className="mx-auto w-full max-w-6xl space-y-6 p-6 sm:p-8">
+        <Skeleton className="h-10 w-64" />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Skeleton key={i} className="h-20 rounded-xl" />
+          ))}
+        </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-40 rounded-xl" />
+            <Skeleton key={i} className="h-44 rounded-xl" />
           ))}
         </div>
       </div>
     );
   }
 
+  const overallCompletionRate = stats
+    ? getBoardCompletionRate(stats.completedTasks, stats.totalTasks)
+    : 0;
+
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-6 p-6 sm:p-8">
+    <div className="mx-auto w-full max-w-6xl space-y-8 p-6 sm:p-8">
+      {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-semibold tracking-tight">
-              {workspace?.name ?? "Workspace"}
-            </h1>
-            {role && <Badge variant="secondary">{role}</Badge>}
+        <div className="flex items-center gap-3.5">
+          <div
+            className={cn(
+              "flex size-11 shrink-0 items-center justify-center rounded-xl border text-sm font-semibold tracking-tight",
+              accent.badgeClass
+            )}
+          >
+            {monogram}
           </div>
-          <p className="text-sm text-muted-foreground">
-            Open a Kanban board or manage your workspace team.
-          </p>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5">
+              <h1 className="truncate text-2xl font-semibold tracking-tight">
+                {workspace?.name ?? "Workspace"}
+              </h1>
+              {role && <Badge variant="secondary">{role}</Badge>}
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Track boards, assigned work, and recent team activity.
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -210,6 +302,17 @@ export default function WorkspaceOverviewPage() {
             <Users className="mr-1.5 size-4" />
             Members
           </Button>
+          {canEdit && (
+            <Button
+              variant="outline"
+              size="sm"
+              nativeButton={false}
+              render={<Link href={`/workspaces/${workspaceId}/settings`} />}
+            >
+              <Settings className="mr-1.5 size-4" />
+              Settings
+            </Button>
+          )}
           {canManage && (
             <Button size="sm" onClick={() => setCreateOpen(true)}>
               <Plus className="mr-1.5 size-4" />
@@ -219,166 +322,538 @@ export default function WorkspaceOverviewPage() {
         </div>
       </div>
 
-      {boards.length === 0 ? (
-        <Card className="border-dashed">
-          <CardContent className="flex flex-col items-center justify-center py-14 text-center">
-            <FolderKanban className="mb-3 size-8 text-muted-foreground" />
-            <p className="font-medium">No boards in this workspace yet</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {canManage
-                ? "Create your first board to start tracking tasks."
-                : "Ask a workspace owner or admin to create a board."}
-            </p>
-            {canManage && (
-              <Button className="mt-4" onClick={() => setCreateOpen(true)}>
-                <Plus className="mr-1.5 size-4" />
-                Create Board
-              </Button>
-            )}
-          </CardContent>
-        </Card>
+      {/* Workspace Stats Bar */}
+      {overviewQuery.isLoading ? (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Skeleton key={i} className="h-20 rounded-xl" />
+          ))}
+        </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {boards.map((board) => (
-            <Card
-              key={board.id}
-              className="flex flex-col justify-between border-border/80 transition-colors hover:border-foreground/30"
-            >
-              <CardHeader>
-                <div className="flex items-start justify-between gap-2">
-                  <Link
-                    href={`/workspaces/${workspaceId}/boards/${board.id}`}
-                    className="min-w-0 flex-1"
-                  >
-                    <CardTitle className="truncate text-base hover:underline">
-                      {board.title}
-                    </CardTitle>
-                  </Link>
-                  {canManage && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label="Board options"
-                          />
-                        }
-                      >
-                        <MoreHorizontal className="size-4" />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          onClick={() => {
-                            setEditingBoard(board);
-                            setEditTitle(board.title);
-                            setEditDescription(board.description ?? "");
-                          }}
-                        >
-                          <Pencil className="mr-2 size-3.5" />
-                          Edit Board
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          variant="destructive"
-                          onClick={() => setDeletingBoard(board)}
-                        >
-                          <Trash2 className="mr-2 size-3.5" />
-                          Delete Board
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <Card className="border-border/80 py-0">
+            <CardContent className="flex items-center gap-3 p-3.5">
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-muted/50">
+                <FolderKanban className="size-4 text-muted-foreground" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  Boards
+                </p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {stats?.boardCount ?? boards.length}
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="border-border/80 py-0">
+            <CardContent className="flex items-center gap-3 p-3.5">
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-muted/50">
+                <ListTodo className="size-4 text-muted-foreground" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  Total Tasks
+                </p>
+                <div className="flex items-baseline gap-1.5">
+                  <p className="text-lg font-semibold tabular-nums">
+                    {stats?.totalTasks ?? 0}
+                  </p>
+                  {stats && stats.totalTasks > 0 && (
+                    <span className="text-[11px] text-muted-foreground tabular-nums">
+                      {overallCompletionRate}% done
+                    </span>
                   )}
                 </div>
-                <CardDescription className="line-clamp-2 min-h-[2.5rem] text-xs">
-                  {board.description || "No description provided."}
-                </CardDescription>
-              </CardHeader>
+              </div>
+            </CardContent>
+          </Card>
 
-              <CardFooter className="flex items-center justify-between border-t border-border/60 pt-3 text-xs text-muted-foreground">
-                <span className="flex items-center gap-1.5">
-                  <Columns3 className="size-3.5" />
-                  {board.columnCount} cols · {board.taskCount} tasks
-                </span>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  nativeButton={false}
-                  render={
-                    <Link
-                      href={`/workspaces/${workspaceId}/boards/${board.id}`}
-                    />
-                  }
+          <Card className="border-border/80 py-0">
+            <CardContent className="flex items-center gap-3 p-3.5">
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-muted/50">
+                <UserCheck className="size-4 text-muted-foreground" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  My Active
+                </p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {stats?.myAssignedTasks ?? 0}
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card
+            className={cn(
+              "border-border/80 py-0",
+              stats &&
+                stats.overdueTasks > 0 &&
+                "border-rose-500/40 bg-rose-500/[0.03]"
+            )}
+          >
+            <CardContent className="flex items-center gap-3 p-3.5">
+              <div
+                className={cn(
+                  "flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-muted/50",
+                  stats &&
+                    stats.overdueTasks > 0 &&
+                    "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                )}
+              >
+                <AlertTriangle className="size-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  Overdue
+                </p>
+                <p
+                  className={cn(
+                    "text-lg font-semibold tabular-nums",
+                    stats &&
+                      stats.overdueTasks > 0 &&
+                      "text-rose-600 dark:text-rose-400"
+                  )}
                 >
-                  Open
-                  <ArrowRight className="ml-1 size-3" />
-                </Button>
-              </CardFooter>
+                  {stats?.overdueTasks ?? 0}
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Link
+            href={`/workspaces/${workspaceId}/members`}
+            className="col-span-2 block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:col-span-1"
+          >
+            <Card className="h-full border-border/80 py-0 transition-colors hover:border-foreground/30">
+              <CardContent className="flex items-center gap-3 p-3.5">
+                <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-muted/50">
+                  <Users className="size-4 text-muted-foreground" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    Members
+                  </p>
+                  <p className="text-lg font-semibold tabular-nums">
+                    {stats?.memberCount ?? 0}
+                  </p>
+                </div>
+              </CardContent>
             </Card>
-          ))}
+          </Link>
         </div>
       )}
 
-      {/* Create Board Dialog */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Create Board</DialogTitle>
-            <DialogDescription>
-              Includes default columns: To Do, In Progress, Review, and Done.
-            </DialogDescription>
-          </DialogHeader>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (title.trim().length < 2) {
-                toast.error("Board title must be at least 2 characters");
-                return;
-              }
-              createMutation.mutate({
-                title: title.trim(),
-                description: description.trim(),
-              });
-            }}
-            className="space-y-4"
-          >
-            <div className="space-y-1.5">
-              <Label htmlFor="board-title">Title</Label>
-              <Input
-                id="board-title"
-                placeholder="e.g. Engineering Roadmap"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                autoFocus
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="board-desc">Description (optional)</Label>
-              <Textarea
-                id="board-desc"
-                placeholder="Goals or scope for this board..."
-                rows={3}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setCreateOpen(false)}
+      {/* Boards Section */}
+      <section className="space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold tracking-tight">Boards</h2>
+            <Badge variant="secondary" className="text-[11px] tabular-nums">
+              {boards.length}
+            </Badge>
+          </div>
+
+          {boards.length > 0 && (
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="relative w-full sm:w-56">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={boardSearch}
+                  onChange={(e) => setBoardSearch(e.target.value)}
+                  placeholder="Filter boards..."
+                  aria-label="Filter boards"
+                  className="h-8 pl-8 pr-7 text-xs"
+                />
+                {boardSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setBoardSearch("")}
+                    aria-label="Clear board search"
+                    className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <Select
+                value={boardSort}
+                onValueChange={(value) => {
+                  if (value) setBoardSort(value as BoardSortOption);
+                }}
               >
-                Cancel
+                <SelectTrigger
+                  size="default"
+                  aria-label="Sort boards"
+                  className="w-full sm:w-[168px]"
+                >
+                  <span className="flex items-center gap-1.5 truncate text-xs">
+                    <ArrowUpDown className="size-3.5 text-muted-foreground" />
+                    {BOARD_SORT_LABELS[boardSort]}
+                  </span>
+                </SelectTrigger>
+                <SelectContent align="end">
+                  <SelectItem value="updated">Recently Updated</SelectItem>
+                  <SelectItem value="name">Name (A–Z)</SelectItem>
+                  <SelectItem value="tasks">Most Tasks</SelectItem>
+                  <SelectItem value="progress">Highest Progress</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+        </div>
+
+        {boards.length === 0 ? (
+          <Card className="border-dashed">
+            <CardContent className="flex flex-col items-center justify-center py-14 text-center">
+              <FolderKanban className="mb-3 size-8 text-muted-foreground" />
+              <p className="font-medium">No boards in this workspace yet</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {canManage
+                  ? "Create your first board from a template to start tracking tasks."
+                  : "Ask a workspace owner or admin to create a board."}
+              </p>
+              {canManage && (
+                <Button className="mt-4" onClick={() => setCreateOpen(true)}>
+                  <Plus className="mr-1.5 size-4" />
+                  Create Board
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+        ) : filteredBoards.length === 0 ? (
+          <Card className="border-dashed">
+            <CardContent className="flex flex-col items-center justify-center py-10 text-center">
+              <Search className="mb-2 size-5 text-muted-foreground" />
+              <p className="text-sm font-medium">No boards match &quot;{boardSearch}&quot;</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                onClick={() => setBoardSearch("")}
+              >
+                Clear search
               </Button>
-              <Button type="submit" disabled={createMutation.isPending}>
-                {createMutation.isPending ? (
-                  <Loader2 className="mr-2 size-4 animate-spin" />
-                ) : null}
-                Create Board
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredBoards.map((board) => {
+              const completed = board.completedTaskCount ?? 0;
+              const rate = getBoardCompletionRate(completed, board.taskCount);
+
+              return (
+                <Card
+                  key={board.id}
+                  className="group flex flex-col justify-between border-border/80 transition-all hover:border-foreground/30 hover:shadow-sm"
+                >
+                  <CardHeader className="pb-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <Link
+                        href={`/workspaces/${workspaceId}/boards/${board.id}`}
+                        className="min-w-0 flex-1"
+                      >
+                        <CardTitle className="truncate text-base group-hover:underline">
+                          {board.title}
+                        </CardTitle>
+                      </Link>
+                      {canManage && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={
+                              <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                aria-label="Board options"
+                              />
+                            }
+                          >
+                            <MoreHorizontal className="size-4" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem
+                              onClick={() => {
+                                setEditingBoard(board);
+                                setEditTitle(board.title);
+                                setEditDescription(board.description ?? "");
+                              }}
+                            >
+                              <Pencil className="mr-2 size-3.5" />
+                              Edit Board
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onClick={() => setDeletingBoard(board)}
+                            >
+                              <Trash2 className="mr-2 size-3.5" />
+                              Delete Board
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
+                    </div>
+
+                    <CardDescription className="line-clamp-2 min-h-[2.25rem] text-xs">
+                      {board.description || "No description provided."}
+                    </CardDescription>
+
+                    {/* Progress bar */}
+                    <div className="space-y-1.5 pt-2">
+                      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                        <span className="inline-flex items-center gap-1">
+                          <CheckCircle2 className="size-3" />
+                          {board.taskCount > 0
+                            ? `${completed}/${board.taskCount} completed`
+                            : "No tasks yet"}
+                        </span>
+                        <span className="font-medium tabular-nums">
+                          {rate}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                        <div
+                          className={cn(
+                            "h-full rounded-full transition-all",
+                            rate === 100 && board.taskCount > 0
+                              ? "bg-emerald-500"
+                              : "bg-foreground/80"
+                          )}
+                          style={{ width: `${rate}%` }}
+                        />
+                      </div>
+                    </div>
+                  </CardHeader>
+
+                  <CardFooter className="flex items-center justify-between border-t border-border/60 pt-3 text-xs text-muted-foreground">
+                    <div className="flex items-center gap-3">
+                      <span className="flex items-center gap-1">
+                        <Columns3 className="size-3.5" />
+                        {board.columnCount} cols
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <Clock className="size-3" />
+                        {formatRelativeTime(board.updatedAt)}
+                      </span>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      nativeButton={false}
+                      render={
+                        <Link
+                          href={`/workspaces/${workspaceId}/boards/${board.id}`}
+                        />
+                      }
+                    >
+                      Open
+                      <ArrowRight className="ml-1 size-3" />
+                    </Button>
+                  </CardFooter>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* My Tasks & Recent Activity */}
+      <section className="grid gap-6 lg:grid-cols-2">
+        {/* My Tasks in this Workspace */}
+        <Card className="border-border/80">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+            <div className="flex items-center gap-2">
+              <UserCheck className="size-4 text-muted-foreground" />
+              <CardTitle className="text-sm font-semibold">
+                My Tasks in this Workspace
+              </CardTitle>
+            </div>
+            <Badge variant="secondary" className="text-[11px] tabular-nums">
+              {stats?.myAssignedTasks ?? myTasks.length}
+            </Badge>
+          </CardHeader>
+          <CardContent className="pt-0">
+            {overviewQuery.isLoading ? (
+              <div className="space-y-2.5">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <Skeleton key={i} className="h-14 rounded-lg" />
+                ))}
+              </div>
+            ) : myTasks.length === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-10 text-center">
+                <CheckCircle2 className="mb-2 size-6 text-muted-foreground" />
+                <p className="text-sm font-medium">All caught up!</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  No active tasks assigned to you across this workspace.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-border/60 rounded-lg border border-border/70">
+                {myTasks.map((task) => {
+                  const priorityMeta = PRIORITY_STYLES[task.priority];
+                  const colColor = getBoardColor(task.column.color);
+                  const overdue = isOverdue(task.dueDate);
+
+                  return (
+                    <Link
+                      key={task.id}
+                      href={`/workspaces/${workspaceId}/boards/${task.board.id}?task=${task.id}`}
+                      className="flex items-start justify-between gap-3 p-3 transition-colors hover:bg-muted/40"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="truncate text-sm font-medium">
+                          {task.title}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                          <span className="truncate font-medium text-foreground/80">
+                            {task.board.title}
+                          </span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1">
+                            {colColor && (
+                              <span
+                                className={cn(
+                                  "size-1.5 rounded-full",
+                                  colColor.dotClass
+                                )}
+                              />
+                            )}
+                            {task.column.title}
+                          </span>
+                          {task.subtaskSummary.total > 0 && (
+                            <>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-1 tabular-nums">
+                                <CheckSquare className="size-3" />
+                                {task.subtaskSummary.completed}/
+                                {task.subtaskSummary.total}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 flex-col items-end gap-1.5">
+                        <Badge
+                          variant="outline"
+                          className={cn(
+                            "px-1.5 py-0 text-[10px] font-medium",
+                            priorityMeta.className
+                          )}
+                        >
+                          {priorityMeta.label}
+                        </Badge>
+                        {task.dueDate && (
+                          <span
+                            className={cn(
+                              "inline-flex items-center gap-1 text-[11px] tabular-nums",
+                              overdue
+                                ? "font-medium text-rose-600 dark:text-rose-400"
+                                : "text-muted-foreground"
+                            )}
+                          >
+                            <Calendar className="size-3" />
+                            {formatDueDate(task.dueDate)}
+                          </span>
+                        )}
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Recent Activity across all boards */}
+        <Card className="border-border/80">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+            <div className="flex items-center gap-2">
+              <Activity className="size-4 text-muted-foreground" />
+              <CardTitle className="text-sm font-semibold">
+                Recent Activity
+              </CardTitle>
+            </div>
+            <span className="text-[11px] text-muted-foreground">
+              Across all boards
+            </span>
+          </CardHeader>
+          <CardContent className="pt-0">
+            {overviewQuery.isLoading ? (
+              <div className="space-y-2.5">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Skeleton key={i} className="h-12 rounded-lg" />
+                ))}
+              </div>
+            ) : recentActivities.length === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-10 text-center">
+                <Activity className="mb-2 size-6 text-muted-foreground" />
+                <p className="text-sm font-medium">No activity yet</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Updates across your boards will appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-border/60 rounded-lg border border-border/70">
+                {recentActivities.map((act) => {
+                  const href = act.taskId
+                    ? `/workspaces/${workspaceId}/boards/${act.board.id}?task=${act.taskId}`
+                    : `/workspaces/${workspaceId}/boards/${act.board.id}`;
+                  const message = formatActivityMessage(
+                    act.action,
+                    act.metadata,
+                    act.task?.title
+                  );
+
+                  return (
+                    <Link
+                      key={act.id}
+                      href={href}
+                      className="flex items-start gap-3 p-3 transition-colors hover:bg-muted/40"
+                    >
+                      <UserAvatar
+                        name={act.actor.name}
+                        image={act.actor.image}
+                        size="sm"
+                        className="mt-0.5 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="text-xs leading-relaxed">
+                          <span className="font-medium text-foreground">
+                            {act.actor.name}
+                          </span>{" "}
+                          <span className="text-muted-foreground">
+                            {message}
+                          </span>
+                        </p>
+                        <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                          <Badge
+                            variant="secondary"
+                            className="h-4 px-1.5 text-[10px] font-normal"
+                          >
+                            {act.board.title}
+                          </Badge>
+                          <span>·</span>
+                          <span>{formatRelativeTime(act.createdAt)}</span>
+                        </div>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </section>
+
+      {/* Create Board Dialog with Templates */}
+      <CreateBoardDialog
+        workspaceId={workspaceId}
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+      />
 
       {/* Edit Board Dialog */}
       <Dialog
