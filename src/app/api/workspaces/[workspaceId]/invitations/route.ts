@@ -5,6 +5,7 @@ import {
   handleApiError,
   requireWorkspaceMember,
 } from "@/lib/auth-guard";
+import { createNotifications } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
 import { canInviteMembers, canInviteWithRole } from "@/lib/rbac";
 import { createInvitationSchema } from "@/lib/validations/workspace";
@@ -46,7 +47,7 @@ export async function GET(_request: Request, { params }: Params) {
 export async function POST(request: Request, { params }: Params) {
   try {
     const { workspaceId } = await params;
-    const { session, role: actorRole } =
+    const { session, workspace, role: actorRole } =
       await requireWorkspaceMember(workspaceId);
 
     const body = await request.json();
@@ -106,23 +107,53 @@ export async function POST(request: Request, { params }: Params) {
     const token = crypto.randomBytes(24).toString("hex");
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-    const invitation = await prisma.workspaceInvitation.create({
-      data: {
-        workspaceId,
-        email: normalizedEmail,
-        token,
-        role: parsed.role,
-        invitedById: session.user.id,
-        expiresAt,
-      },
-      include: {
-        invitedBy: {
-          select: {
-            id: true,
-            name: true,
+    const invitation = await prisma.$transaction(async (tx) => {
+      const created = await tx.workspaceInvitation.create({
+        data: {
+          workspaceId,
+          email: normalizedEmail,
+          token,
+          role: parsed.role,
+          invitedById: session.user.id,
+          expiresAt,
+        },
+        include: {
+          invitedBy: {
+            select: {
+              id: true,
+              name: true,
+            },
           },
         },
-      },
+      });
+
+      if (normalizedEmail) {
+        const invitedUser = await tx.user.findFirst({
+          where: {
+            email: {
+              equals: normalizedEmail,
+              mode: "insensitive",
+            },
+          },
+          select: { id: true },
+        });
+
+        if (invitedUser) {
+          await createNotifications(tx, [
+            {
+              recipientId: invitedUser.id,
+              actorId: session.user.id,
+              workspaceId,
+              invitationId: created.id,
+              type: "WORKSPACE_INVITE",
+              title: `invited you to join "${workspace.name}"`,
+              body: `Role: ${parsed.role}`,
+            },
+          ]);
+        }
+      }
+
+      return created;
     });
 
     return NextResponse.json({ invitation }, { status: 201 });

@@ -5,6 +5,7 @@ import {
   handleApiError,
   requireTaskAccess,
 } from "@/lib/auth-guard";
+import { createNotifications } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
 import { canCreateOrEditTask, canDeleteTask } from "@/lib/rbac";
 import { updateTaskSchema } from "@/lib/validations/task";
@@ -276,6 +277,25 @@ export async function PATCH(request: Request, { params }: Params) {
             fields: changedFields,
           },
         });
+      }
+
+      if (
+        nextAssigneeId &&
+        nextAssigneeId !== task.assigneeId &&
+        nextAssigneeId !== session.user.id
+      ) {
+        await createNotifications(tx, [
+          {
+            recipientId: nextAssigneeId,
+            actorId: session.user.id,
+            workspaceId: board.workspaceId,
+            boardId: board.id,
+            taskId,
+            type: "TASK_ASSIGNED",
+            title: `assigned you to "${result.title}"`,
+            body: result.description,
+          },
+        ]);
       }
 
       return {

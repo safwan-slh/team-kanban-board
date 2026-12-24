@@ -42,8 +42,8 @@ export function BoardActivitySheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
-        <SheetHeader className="border-b border-border px-5 py-4">
+      <SheetContent className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-md">
+        <SheetHeader className="shrink-0 border-b border-border px-5 py-4">
           <SheetTitle className="flex items-center gap-2 text-base">
             <Activity className="size-4" />
             Board Activity
@@ -53,7 +53,7 @@ export function BoardActivitySheet({
           </SheetDescription>
         </SheetHeader>
 
-        <ScrollArea className="flex-1 px-5 py-4">
+        <ScrollArea className="min-h-0 flex-1 px-5 py-4">
           {activityQuery.isLoading ? (
             <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
               <Loader2 className="mr-2 size-4 animate-spin" />

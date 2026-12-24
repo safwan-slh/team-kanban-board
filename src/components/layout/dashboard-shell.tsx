@@ -21,6 +21,7 @@ import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { NotificationBell } from "@/components/notifications/notification-bell";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AvatarGroup, AvatarGroupCount } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -587,37 +588,41 @@ export function DashboardShell({
             </nav>
           </div>
 
-          {activeWorkspaceId && visibleMembers.length > 0 && (
-            <Link
-              href={`/workspaces/${activeWorkspaceId}/members`}
-              className="flex shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-2 transition-colors hover:bg-muted/70"
-              title={`Workspace members (${workspaceMembers.length})`}
-            >
-              <AvatarGroup>
-                {visibleMembers.map((member) => (
-                  <span
-                    key={member.id}
-                    title={`${member.user.name} (${member.role})`}
-                  >
-                    <UserAvatar
-                      name={member.user.name}
-                      image={member.user.image}
-                      size="sm"
-                      className="ring-2 ring-background"
-                    />
-                  </span>
-                ))}
-                {overflowMemberCount > 0 && (
-                  <AvatarGroupCount className="size-6 text-[10px] font-medium">
-                    +{overflowMemberCount}
-                  </AvatarGroupCount>
-                )}
-              </AvatarGroup>
-              <span className="hidden text-xs text-muted-foreground sm:inline">
-                {workspaceMembers.length}
-              </span>
-            </Link>
-          )}
+          <div className="flex shrink-0 items-center gap-2">
+            {activeWorkspaceId && visibleMembers.length > 0 && (
+              <Link
+                href={`/workspaces/${activeWorkspaceId}/members`}
+                className="flex shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-2 transition-colors hover:bg-muted/70"
+                title={`Workspace members (${workspaceMembers.length})`}
+              >
+                <AvatarGroup>
+                  {visibleMembers.map((member) => (
+                    <span
+                      key={member.id}
+                      title={`${member.user.name} (${member.role})`}
+                    >
+                      <UserAvatar
+                        name={member.user.name}
+                        image={member.user.image}
+                        size="sm"
+                        className="ring-2 ring-background"
+                      />
+                    </span>
+                  ))}
+                  {overflowMemberCount > 0 && (
+                    <AvatarGroupCount className="size-6 text-[10px] font-medium">
+                      +{overflowMemberCount}
+                    </AvatarGroupCount>
+                  )}
+                </AvatarGroup>
+                <span className="hidden text-xs text-muted-foreground sm:inline">
+                  {workspaceMembers.length}
+                </span>
+              </Link>
+            )}
+
+            <NotificationBell />
+          </div>
         </header>
 
           <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
