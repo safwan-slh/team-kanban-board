@@ -67,6 +67,10 @@ import { JoinWorkspaceDialog } from "@/components/workspaces/join-workspace-dial
 import { signOut } from "@/lib/auth-client";
 import { canManageBoards } from "@/lib/rbac";
 import { cn } from "@/lib/utils";
+import {
+  getWorkspaceAccent,
+  getWorkspaceMonogram,
+} from "@/lib/workspace-utils";
 import type {
   BoardSummary,
   PendingUserInvitation,
@@ -343,11 +347,20 @@ export function DashboardShell({
                 }
               >
                 <span className="flex min-w-0 items-center gap-2 truncate">
-                  <span className="flex size-5 shrink-0 items-center justify-center rounded bg-muted text-[11px] font-semibold">
-                    {activeWorkspace
-                      ? activeWorkspace.name.slice(0, 1).toUpperCase()
-                      : "W"}
-                  </span>
+                  {activeWorkspace ? (
+                    <span
+                      className={cn(
+                        "flex size-5 shrink-0 items-center justify-center rounded border text-[10px] font-semibold tracking-tight",
+                        getWorkspaceAccent(activeWorkspace.id).badgeClass
+                      )}
+                    >
+                      {getWorkspaceMonogram(activeWorkspace.name)}
+                    </span>
+                  ) : (
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded border border-border bg-muted text-muted-foreground">
+                      <LayoutGrid className="size-3" />
+                    </span>
+                  )}
                   {!isCollapsed && (
                     <span className="truncate font-medium">
                       {activeWorkspace ? activeWorkspace.name : "All Workspaces"}
@@ -355,38 +368,62 @@ export function DashboardShell({
                   )}
                 </span>
                 {!isCollapsed && (
-                  <ChevronsUpDown className="ml-1 size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="ml-1 flex shrink-0 items-center gap-1.5">
+                    {pendingInvitations.length > 0 && (
+                      <span
+                        className="size-2 rounded-full bg-blue-500"
+                        title={`${pendingInvitations.length} pending invitation${pendingInvitations.length === 1 ? "" : "s"}`}
+                      />
+                    )}
+                    <ChevronsUpDown className="size-3.5 text-muted-foreground" />
+                  </span>
                 )}
               </DropdownMenuTrigger>
             </SidebarTooltip>
             <DropdownMenuContent
-              className="w-60"
+              className="w-64"
               align="start"
               side={isCollapsed ? "right" : "bottom"}
             >
               <DropdownMenuGroup>
                 <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
-                {workspaces.map((ws) => (
-                  <DropdownMenuItem
-                    key={ws.id}
-                    onClick={() => {
-                      setMobileOpen(false);
-                      router.push(`/workspaces/${ws.id}`);
-                    }}
-                  >
-                    <span className="flex flex-1 items-center justify-between gap-2 truncate">
-                      <span className="truncate">{ws.name}</span>
-                      <span className="flex items-center gap-1.5">
-                        <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
-                          {ws.role}
-                        </Badge>
-                        {ws.id === activeWorkspaceId && (
-                          <Check className="size-3.5 text-foreground" />
-                        )}
+                {workspaces.map((ws) => {
+                  const accent = getWorkspaceAccent(ws.id);
+                  return (
+                    <DropdownMenuItem
+                      key={ws.id}
+                      onClick={() => {
+                        setMobileOpen(false);
+                        router.push(`/workspaces/${ws.id}`);
+                      }}
+                    >
+                      <span className="flex flex-1 items-center justify-between gap-2 truncate">
+                        <span className="flex min-w-0 items-center gap-2 truncate">
+                          <span
+                            className={cn(
+                              "flex size-5 shrink-0 items-center justify-center rounded border text-[10px] font-semibold tracking-tight",
+                              accent.badgeClass
+                            )}
+                          >
+                            {getWorkspaceMonogram(ws.name)}
+                          </span>
+                          <span className="truncate">{ws.name}</span>
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1.5">
+                          <Badge
+                            variant="secondary"
+                            className="h-4 px-1.5 text-[10px]"
+                          >
+                            {ws.role}
+                          </Badge>
+                          {ws.id === activeWorkspaceId && (
+                            <Check className="size-3.5 text-foreground" />
+                          )}
+                        </span>
                       </span>
-                    </span>
-                  </DropdownMenuItem>
-                ))}
+                    </DropdownMenuItem>
+                  );
+                })}
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
               <DropdownMenuItem
@@ -401,12 +438,26 @@ export function DashboardShell({
               <DropdownMenuItem
                 onClick={() => {
                   setMobileOpen(false);
-                  setJoinDefaultTab("link");
+                  setJoinDefaultTab(
+                    pendingInvitations.length > 0 ? "email" : "link"
+                  );
                   setJoinWsOpen(true);
                 }}
               >
-                <Link2 className="mr-2 size-3.5" />
-                Join Workspace
+                <span className="flex flex-1 items-center justify-between gap-2">
+                  <span className="flex items-center">
+                    <Link2 className="mr-2 size-3.5" />
+                    Join Workspace
+                  </span>
+                  {pendingInvitations.length > 0 && (
+                    <Badge
+                      variant="secondary"
+                      className="h-4 border-blue-500/30 bg-blue-500/10 px-1.5 text-[10px] tabular-nums text-blue-700 dark:text-blue-300"
+                    >
+                      {pendingInvitations.length}
+                    </Badge>
+                  )}
+                </span>
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => {
@@ -587,14 +638,24 @@ export function DashboardShell({
                     "flex items-center rounded-md text-sm transition-colors",
                     isCollapsed
                       ? "size-9 justify-center"
-                      : "gap-2 px-2 py-1.5",
+                      : "justify-between gap-2 px-2 py-1.5",
                     pathname === "/workspaces"
                       ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
                       : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
                   )}
                 >
-                  <LayoutGrid className="size-4 shrink-0" />
-                  {!isCollapsed && <span>Workspaces</span>}
+                  <span className="flex items-center gap-2">
+                    <LayoutGrid className="size-4 shrink-0" />
+                    {!isCollapsed && <span>Workspaces</span>}
+                  </span>
+                  {!isCollapsed && pendingInvitations.length > 0 && (
+                    <Badge
+                      variant="secondary"
+                      className="h-4 border-blue-500/30 bg-blue-500/10 px-1.5 text-[10px] tabular-nums text-blue-700 dark:text-blue-300"
+                    >
+                      {pendingInvitations.length}
+                    </Badge>
+                  )}
                 </Link>
               </SidebarTooltip>
             </div>
