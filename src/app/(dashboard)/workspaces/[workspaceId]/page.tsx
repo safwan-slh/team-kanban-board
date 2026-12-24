@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   AlertTriangle,
-  ArrowRight,
   ArrowUpDown,
   Calendar,
   CheckCircle2,
@@ -639,109 +638,76 @@ export default function WorkspaceOverviewPage() {
                 return (
                   <Card
                     key={board.id}
-                    className="group flex flex-col justify-between border-border/80 transition-all hover:border-foreground/30 hover:shadow-sm"
+                    className="group relative flex flex-col justify-between border-border/80 transition-all hover:border-foreground/30 hover:shadow-sm"
                   >
-                    <CardHeader className="pb-3">
+                    <CardHeader className="space-y-1.5 pb-4">
                       <div className="flex items-start justify-between gap-2">
                         <Link
                           href={`/workspaces/${workspaceId}/boards/${board.id}`}
-                          className="min-w-0 flex-1"
+                          className="min-w-0 flex-1 after:absolute after:inset-0 focus-visible:outline-none"
                         >
-                          <CardTitle className="truncate text-base group-hover:underline">
+                          <CardTitle className="truncate text-base">
                             {board.title}
                           </CardTitle>
                         </Link>
                         {canManage && (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger
-                              render={
-                                <Button
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  aria-label="Board options"
-                                />
-                              }
-                            >
-                              <MoreHorizontal className="size-4" />
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem
-                                onClick={() => {
-                                  setEditingBoard(board);
-                                  setEditTitle(board.title);
-                                  setEditDescription(board.description ?? "");
-                                }}
+                          <div className="relative z-10">
+                            <DropdownMenu>
+                              <DropdownMenuTrigger
+                                render={
+                                  <Button
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    aria-label="Board options"
+                                    className="opacity-70 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                                  />
+                                }
                               >
-                                <Pencil className="mr-2 size-3.5" />
-                                Edit Board
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                variant="destructive"
-                                onClick={() => setDeletingBoard(board)}
-                              >
-                                <Trash2 className="mr-2 size-3.5" />
-                                Delete Board
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                                <MoreHorizontal className="size-4" />
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem
+                                  onClick={() => {
+                                    setEditingBoard(board);
+                                    setEditTitle(board.title);
+                                    setEditDescription(board.description ?? "");
+                                  }}
+                                >
+                                  <Pencil className="mr-2 size-3.5" />
+                                  Edit Board
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onClick={() => setDeletingBoard(board)}
+                                >
+                                  <Trash2 className="mr-2 size-3.5" />
+                                  Delete Board
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
                         )}
                       </div>
 
-                      <CardDescription className="line-clamp-2 min-h-[2.25rem] text-xs">
-                        {board.description || "No description provided."}
-                      </CardDescription>
-
-                      {/* Progress bar */}
-                      <div className="space-y-1.5 pt-2">
-                        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                          <span className="inline-flex items-center gap-1">
-                            <CheckCircle2 className="size-3" />
-                            {board.taskCount > 0
-                              ? `${completed}/${board.taskCount} completed`
-                              : "No tasks yet"}
-                          </span>
-                          <span className="font-medium tabular-nums">
-                            {rate}%
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                          <div
-                            className={cn(
-                              "h-full rounded-full transition-all",
-                              rate === 100 && board.taskCount > 0
-                                ? "bg-emerald-500"
-                                : "bg-foreground/80"
-                            )}
-                            style={{ width: `${rate}%` }}
-                          />
-                        </div>
-                      </div>
+                      {board.description && (
+                        <CardDescription className="line-clamp-2 text-xs">
+                          {board.description}
+                        </CardDescription>
+                      )}
                     </CardHeader>
 
-                    <CardFooter className="flex items-center justify-between border-t border-border/60 pt-3 text-xs text-muted-foreground">
-                      <div className="flex items-center gap-3">
+                    <CardFooter className="flex flex-col items-stretch gap-3">
+                      {/* Metadata */}
+                      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                         <span className="flex items-center gap-1">
-                          <Columns3 className="size-3.5" />
+                          <Columns3 className="size-3" />
                           {board.columnCount} cols
                         </span>
                         <span className="flex items-center gap-1">
                           <Clock className="size-3" />
-                          {formatRelativeTime(board.updatedAt)}
+                          Updated {formatRelativeTime(board.updatedAt)}
                         </span>
                       </div>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        nativeButton={false}
-                        render={
-                          <Link
-                            href={`/workspaces/${workspaceId}/boards/${board.id}`}
-                          />
-                        }
-                      >
-                        Open
-                        <ArrowRight className="ml-1 size-3" />
-                      </Button>
                     </CardFooter>
                   </Card>
                 );
