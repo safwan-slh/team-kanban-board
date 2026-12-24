@@ -19,10 +19,16 @@ import {
   Search,
   Settings,
   User as UserIcon,
+  UserCheck,
   Users,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams, usePathname, useRouter } from "next/navigation";
+import {
+  useParams,
+  usePathname,
+  useRouter,
+  useSearchParams,
+} from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -33,7 +39,6 @@ import {
 import { toast } from "sonner";
 import { GlobalQuickSwitcher } from "@/components/layout/global-quick-switcher";
 import { NotificationBell } from "@/components/notifications/notification-bell";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -83,6 +88,7 @@ import {
 import type {
   BoardSummary,
   PendingUserInvitation,
+  WorkspaceOverviewPayload,
   WorkspaceSummary,
 } from "@/types/kanban";
 
@@ -128,6 +134,7 @@ export function DashboardShell({
 }: DashboardShellProps) {
   const pathname = usePathname();
   const params = useParams<{ workspaceId?: string; boardId?: string }>();
+  const searchParams = useSearchParams();
   const router = useRouter();
   const queryClient = useQueryClient();
 
@@ -228,6 +235,17 @@ export function DashboardShell({
     enabled: Boolean(activeWorkspaceId),
   });
 
+  const overviewQuery = useQuery<WorkspaceOverviewPayload>({
+    queryKey: ["workspace-overview", activeWorkspaceId],
+    queryFn: async () => {
+      const res = await fetch(`/api/workspaces/${activeWorkspaceId}/overview`);
+      if (!res.ok) throw new Error("Failed to load workspace overview");
+      return res.json();
+    },
+    enabled: Boolean(activeWorkspaceId),
+    staleTime: 10_000,
+  });
+
   const createWorkspaceMutation = useMutation({
     mutationFn: async (name: string) => {
       const res = await fetch("/api/workspaces", {
@@ -256,6 +274,8 @@ export function DashboardShell({
   }
 
   const boards = boardsQuery.data?.boards ?? [];
+  const myActiveTaskCount = overviewQuery.data?.stats.myAssignedTasks ?? 0;
+  const activeTabParam = searchParams.get("tab");
   const activeRole =
     boardsQuery.data?.currentUserRole ?? activeWorkspace?.role;
   const activeBoard = params?.boardId
@@ -496,6 +516,7 @@ export function DashboardShell({
         <ScrollArea className={cn("flex-1 py-3", isCollapsed ? "px-2" : "px-3")}>
           {activeWorkspaceId ? (
             <div className={cn("space-y-5", isCollapsed && "space-y-3")}>
+              {/* Primary Workspace Navigation */}
               <div className="space-y-1">
                 {!isCollapsed && (
                   <p className="px-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
@@ -511,7 +532,8 @@ export function DashboardShell({
                       isCollapsed
                         ? "size-9 justify-center"
                         : "gap-2 px-2 py-1.5",
-                      pathname === `/workspaces/${activeWorkspaceId}`
+                      pathname === `/workspaces/${activeWorkspaceId}` &&
+                        activeTabParam !== "my-tasks"
                         ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
                         : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
                     )}
@@ -520,46 +542,44 @@ export function DashboardShell({
                     {!isCollapsed && <span>Overview</span>}
                   </Link>
                 </SidebarTooltip>
-                <SidebarTooltip label="Members" enabled={isCollapsed}>
+                <SidebarTooltip
+                  label={
+                    myActiveTaskCount > 0
+                      ? `My Tasks (${myActiveTaskCount})`
+                      : "My Tasks"
+                  }
+                  enabled={isCollapsed}
+                >
                   <Link
-                    href={`/workspaces/${activeWorkspaceId}/members`}
+                    href={`/workspaces/${activeWorkspaceId}?tab=my-tasks`}
                     onClick={() => setMobileOpen(false)}
                     className={cn(
                       "flex items-center rounded-md text-sm transition-colors",
                       isCollapsed
                         ? "size-9 justify-center"
-                        : "gap-2 px-2 py-1.5",
-                      pathname === `/workspaces/${activeWorkspaceId}/members`
+                        : "justify-between gap-2 px-2 py-1.5",
+                      pathname === `/workspaces/${activeWorkspaceId}` &&
+                        activeTabParam === "my-tasks"
                         ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
                         : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
                     )}
                   >
-                    <Users className="size-4 shrink-0" />
-                    {!isCollapsed && <span>Members</span>}
-                  </Link>
-                </SidebarTooltip>
-                <SidebarTooltip label="Settings" enabled={isCollapsed}>
-                  <Link
-                    href={`/workspaces/${activeWorkspaceId}/settings`}
-                    onClick={() => setMobileOpen(false)}
-                    className={cn(
-                      "flex items-center rounded-md text-sm transition-colors",
-                      isCollapsed
-                        ? "size-9 justify-center"
-                        : "gap-2 px-2 py-1.5",
-                      pathname === `/workspaces/${activeWorkspaceId}/settings`
-                        ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                        : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                    <span className="flex items-center gap-2">
+                      <UserCheck className="size-4 shrink-0" />
+                      {!isCollapsed && <span>My Tasks</span>}
+                    </span>
+                    {!isCollapsed && myActiveTaskCount > 0 && (
+                      <span className="text-[11px] tabular-nums text-muted-foreground">
+                        {myActiveTaskCount}
+                      </span>
                     )}
-                  >
-                    <Settings className="size-4 shrink-0" />
-                    {!isCollapsed && <span>Settings</span>}
                   </Link>
                 </SidebarTooltip>
               </div>
 
               <Separator />
 
+              {/* Boards */}
               <div className="space-y-1">
                 {!isCollapsed ? (
                   <div className="flex items-center justify-between px-1">
@@ -654,6 +674,56 @@ export function DashboardShell({
                       );
                     })
                   ))}
+              </div>
+
+              <Separator />
+
+              {/* Workspace Management */}
+              <div className="space-y-1">
+                {!isCollapsed && (
+                  <p className="px-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Manage
+                  </p>
+                )}
+                <SidebarTooltip label="Members" enabled={isCollapsed}>
+                  <Link
+                    href={`/workspaces/${activeWorkspaceId}/members`}
+                    onClick={() => setMobileOpen(false)}
+                    className={cn(
+                      "flex items-center rounded-md text-sm transition-colors",
+                      isCollapsed
+                        ? "size-9 justify-center"
+                        : "gap-2 px-2 py-1.5",
+                      pathname === `/workspaces/${activeWorkspaceId}/members`
+                        ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                        : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                    )}
+                  >
+                    <Users className="size-4 shrink-0" />
+                    {!isCollapsed && <span>Members</span>}
+                  </Link>
+                </SidebarTooltip>
+                <SidebarTooltip
+                  label="Workspace Settings"
+                  enabled={isCollapsed}
+                >
+                  <Link
+                    href={`/workspaces/${activeWorkspaceId}/settings`}
+                    onClick={() => setMobileOpen(false)}
+                    className={cn(
+                      "flex items-center rounded-md text-sm transition-colors",
+                      isCollapsed
+                        ? "size-9 justify-center"
+                        : "gap-2 px-2 py-1.5",
+                      pathname === `/workspaces/${activeWorkspaceId}/settings`
+                        ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                        : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                    )}
+                  >
+                    <Settings className="size-4 shrink-0" />
+                    {!isCollapsed && <span>Workspace Settings</span>}
+                  </Link>
+                </SidebarTooltip>
               </div>
             </div>
           ) : (
