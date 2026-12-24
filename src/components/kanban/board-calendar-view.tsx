@@ -31,6 +31,7 @@ import type { ColumnWithTasks } from "@/types/kanban";
 interface BoardCalendarViewProps {
   items: FlattenedTaskItem[];
   columns: ColumnWithTasks[];
+  doneColumnIds?: Set<string>;
   isFiltered: boolean;
   onSelectTask: (taskId: string) => void;
   onCreateTaskForDate: (dateKey: string) => void;
@@ -66,6 +67,7 @@ function getPriorityBorderClass(priority: TaskPriority): string {
 export function BoardCalendarView({
   items,
   columns,
+  doneColumnIds,
   isFiltered,
   onSelectTask,
   onCreateTaskForDate,
@@ -129,8 +131,9 @@ export function BoardCalendarView({
   const canCreate = columns.length > 0;
 
   function renderTaskPill(item: FlattenedTaskItem) {
-    const { task, columnTitle } = item;
-    const overdue = isOverdue(task.dueDate);
+    const { task, columnId, columnTitle } = item;
+    const isDone = doneColumnIds?.has(columnId) ?? false;
+    const overdue = !isDone && isOverdue(task.dueDate);
     const primaryLabel = task.labels[0];
     const dotClass = primaryLabel
       ? getLabelColor(primaryLabel.color).dotClass
@@ -148,11 +151,17 @@ export function BoardCalendarView({
         className={cn(
           "flex w-full items-center gap-1.5 rounded border border-border/80 border-l-2 bg-card px-1.5 py-1 text-left text-[11px] leading-tight shadow-2xs transition-colors hover:border-foreground/30 hover:bg-accent/50",
           getPriorityBorderClass(task.priority),
-          overdue && "bg-rose-500/[0.06] text-rose-700 dark:text-rose-300"
+          overdue && "bg-rose-500/[0.06] text-rose-700 dark:text-rose-300",
+          isDone && "opacity-70"
         )}
       >
         <span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} />
-        <span className="min-w-0 flex-1 truncate font-medium">
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate font-medium",
+            isDone && "text-muted-foreground line-through"
+          )}
+        >
           {task.title}
         </span>
         {task.assignee && (

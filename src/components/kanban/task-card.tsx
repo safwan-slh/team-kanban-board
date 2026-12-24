@@ -18,6 +18,7 @@ import type { TaskCardItem } from "@/types/kanban";
 interface TaskCardProps {
   task: TaskCardItem;
   disabled?: boolean;
+  isDoneColumn?: boolean;
   onSelect: (taskId: string) => void;
   isOverlay?: boolean;
   currentUserId?: string;
@@ -28,6 +29,7 @@ interface TaskCardProps {
 export function TaskCard({
   task,
   disabled = false,
+  isDoneColumn = false,
   onSelect,
   isOverlay = false,
   currentUserId,
@@ -55,7 +57,7 @@ export function TaskCard({
     transition,
   };
 
-  const overdue = isOverdue(task.dueDate);
+  const overdue = !isDoneColumn && isOverdue(task.dueDate);
 
   return (
     <div
@@ -104,7 +106,10 @@ export function TaskCard({
         </div>
       </div>
 
-      <p className="text-sm font-medium leading-snug text-card-foreground">
+      <p
+        title={task.title}
+        className="line-clamp-3 break-words text-sm font-medium leading-snug text-card-foreground"
+      >
         {task.title}
       </p>
 

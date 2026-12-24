@@ -106,6 +106,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { TaskPriority } from "@/generated/prisma/enums";
+import { resolveDoneColumnIds } from "@/lib/board-analytics";
 import {
   BOARD_COLOR_LIST,
   getLabelColor,
@@ -514,11 +515,17 @@ export function KanbanBoardClient({
   );
   const isDragDisabled = isFiltered || sortBy !== "manual";
 
+  const doneColumnIds = useMemo(
+    () => resolveDoneColumnIds(data?.columns ?? []),
+    [data]
+  );
+
   const displayedColumns = useMemo(() => {
     if (!data) return [];
     const queryText = search.trim().toLowerCase();
 
     return data.columns.map((col) => {
+      const colIsDone = doneColumnIds.has(col.id);
       const filteredTasks = isFiltered
         ? col.tasks.filter((task) => {
             if (queryText) {
@@ -546,7 +553,7 @@ export function KanbanBoardClient({
             ) {
               return false;
             }
-            if (overdueOnly && !isOverdue(task.dueDate)) {
+            if (overdueOnly && (colIsDone || !isOverdue(task.dueDate))) {
               return false;
             }
             return true;
@@ -560,6 +567,7 @@ export function KanbanBoardClient({
     });
   }, [
     data,
+    doneColumnIds,
     isFiltered,
     search,
     assigneeFilter,
@@ -1693,6 +1701,7 @@ export function KanbanBoardClient({
           <BoardCalendarView
             items={listItems}
             columns={data.columns}
+            doneColumnIds={doneColumnIds}
             isFiltered={isFiltered}
             onSelectTask={(taskId) => setSelectedTaskId(taskId)}
             onCreateTaskForDate={(dateKey) =>
@@ -1705,6 +1714,7 @@ export function KanbanBoardClient({
           <BoardListView
             items={listItems}
             columns={data.columns}
+            doneColumnIds={doneColumnIds}
             currentUserId={data.currentUserId}
             currentUserRole={data.currentUserRole}
             isFiltered={isFiltered}
@@ -1739,6 +1749,7 @@ export function KanbanBoardClient({
                       key={column.id}
                       column={column}
                       totalTaskCount={totalTaskCount}
+                      isDoneColumn={doneColumnIds.has(column.id)}
                       currentUserId={data.currentUserId}
                       currentUserRole={data.currentUserRole}
                       canManageColumns={canCols}
@@ -1772,6 +1783,7 @@ export function KanbanBoardClient({
               {activeDragTask ? (
                 <TaskCard
                   task={activeDragTask}
+                  isDoneColumn={doneColumnIds.has(activeDragTask.columnId)}
                   onSelect={() => {}}
                   isOverlay
                 />

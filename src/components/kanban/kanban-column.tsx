@@ -38,6 +38,7 @@ import type { ColumnWithTasks } from "@/types/kanban";
 interface KanbanColumnProps {
   column: ColumnWithTasks;
   totalTaskCount: number;
+  isDoneColumn?: boolean;
   currentUserId: string;
   currentUserRole: WorkspaceRole;
   canManageColumns: boolean;
@@ -55,6 +56,7 @@ interface KanbanColumnProps {
 export function KanbanColumn({
   column,
   totalTaskCount,
+  isDoneColumn = false,
   currentUserId,
   currentUserRole,
   canManageColumns,
@@ -251,6 +253,7 @@ export function KanbanColumn({
                 key={task.id}
                 task={task}
                 disabled={isDragDisabled}
+                isDoneColumn={isDoneColumn}
                 onSelect={onSelectTask}
                 currentUserId={currentUserId}
                 currentUserRole={currentUserRole}

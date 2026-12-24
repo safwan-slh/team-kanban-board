@@ -41,6 +41,7 @@ import type { ColumnWithTasks } from "@/types/kanban";
 interface BoardListViewProps {
   items: FlattenedTaskItem[];
   columns: ColumnWithTasks[];
+  doneColumnIds?: Set<string>;
   currentUserId: string;
   currentUserRole: WorkspaceRole;
   isFiltered: boolean;
@@ -54,6 +55,7 @@ interface BoardListViewProps {
 export function BoardListView({
   items,
   columns,
+  doneColumnIds,
   currentUserId,
   currentUserRole,
   isFiltered,
@@ -120,7 +122,7 @@ export function BoardListView({
   }
 
   function renderTaskRow({ task, columnId, columnTitle }: FlattenedTaskItem) {
-    const overdue = isOverdue(task.dueDate);
+    const overdue = !doneColumnIds?.has(columnId) && isOverdue(task.dueDate);
     const colObj = columns.find((c) => c.id === columnId);
     const colColor = getBoardColor(colObj?.color);
 
