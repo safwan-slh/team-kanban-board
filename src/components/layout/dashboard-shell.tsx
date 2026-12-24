@@ -161,6 +161,7 @@ export function DashboardShell({
   );
   const [createBoardOpen, setCreateBoardOpen] = useState(false);
   const [boardsExpanded, setBoardsExpanded] = useState(true);
+  const [workspacesExpanded, setWorkspacesExpanded] = useState(true);
   const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
   const [editingBoard, setEditingBoard] = useState<BoardSummary | null>(null);
   const [editBoardTitle, setEditBoardTitle] = useState("");
@@ -922,10 +923,26 @@ export function DashboardShell({
 
                   <div className="space-y-1">
                     {!isCollapsed ? (
-                      <div className="flex items-center justify-between px-2">
-                        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                          Your Workspaces
-                        </p>
+                      <div className="flex items-center justify-between px-1">
+                        <button
+                          type="button"
+                          onClick={() => setWorkspacesExpanded((prev) => !prev)}
+                          aria-expanded={workspacesExpanded}
+                          className="flex items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
+                        >
+                          <ChevronDown
+                            className={cn(
+                              "size-3 transition-transform duration-150",
+                              !workspacesExpanded && "-rotate-90"
+                            )}
+                          />
+                          <span>Your Workspaces</span>
+                          {!workspacesExpanded && workspaces.length > 0 && (
+                            <span className="ml-0.5 text-[10px] font-normal tabular-nums text-muted-foreground/80">
+                              ({workspaces.length})
+                            </span>
+                          )}
+                        </button>
                         <button
                           type="button"
                           onClick={() => setCreateWsOpen(true)}
@@ -951,50 +968,51 @@ export function DashboardShell({
                       </SidebarTooltip>
                     )}
 
-                    {workspaces.map((ws) => {
-                      const accent = getWorkspaceAccent(ws.id);
-                      const monogram = getWorkspaceMonogram(ws.name);
-                      return (
-                        <SidebarTooltip
-                          key={ws.id}
-                          label={`${ws.name} (${ws.boardCount} ${ws.boardCount === 1 ? "board" : "boards"})`}
-                          enabled={isCollapsed}
-                        >
-                          <Link
-                            href={`/workspaces/${ws.id}`}
-                            onClick={() => setMobileOpen(false)}
-                            className={cn(
-                              "flex items-center rounded-md text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-foreground",
-                              isCollapsed
-                                ? "size-9 justify-center"
-                                : "justify-between gap-2 px-2 py-1.5"
-                            )}
+                    {(isCollapsed || workspacesExpanded) &&
+                      workspaces.map((ws) => {
+                        const accent = getWorkspaceAccent(ws.id);
+                        const monogram = getWorkspaceMonogram(ws.name);
+                        return (
+                          <SidebarTooltip
+                            key={ws.id}
+                            label={`${ws.name} (${ws.boardCount} ${ws.boardCount === 1 ? "board" : "boards"})`}
+                            enabled={isCollapsed}
                           >
-                            <span className="flex min-w-0 items-center gap-2">
-                              <span
-                                className={cn(
-                                  "flex shrink-0 items-center justify-center rounded border font-semibold tracking-tight",
-                                  isCollapsed
-                                    ? "size-6 text-[10px]"
-                                    : "size-5 text-[10px]",
-                                  accent.badgeClass
-                                )}
-                              >
-                                {monogram}
-                              </span>
-                              {!isCollapsed && (
-                                <span className="truncate">{ws.name}</span>
+                            <Link
+                              href={`/workspaces/${ws.id}`}
+                              onClick={() => setMobileOpen(false)}
+                              className={cn(
+                                "flex items-center rounded-md text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-foreground",
+                                isCollapsed
+                                  ? "size-9 justify-center"
+                                  : "justify-between gap-2 px-2 py-1.5"
                               )}
-                            </span>
-                            {!isCollapsed && (
-                              <span className="text-[11px] tabular-nums text-muted-foreground">
-                                {ws.boardCount}
+                            >
+                              <span className="flex min-w-0 items-center gap-2">
+                                <span
+                                  className={cn(
+                                    "flex shrink-0 items-center justify-center rounded border font-semibold tracking-tight",
+                                    isCollapsed
+                                      ? "size-6 text-[10px]"
+                                      : "size-5 text-[10px]",
+                                    accent.badgeClass
+                                  )}
+                                >
+                                  {monogram}
+                                </span>
+                                {!isCollapsed && (
+                                  <span className="truncate">{ws.name}</span>
+                                )}
                               </span>
-                            )}
-                          </Link>
-                        </SidebarTooltip>
-                      );
-                    })}
+                              {!isCollapsed && ws.boardCount > 0 && (
+                                <span className="text-[11px] tabular-nums text-muted-foreground">
+                                  {ws.boardCount}
+                                </span>
+                              )}
+                            </Link>
+                          </SidebarTooltip>
+                        );
+                      })}
                   </div>
                 </>
               )}
