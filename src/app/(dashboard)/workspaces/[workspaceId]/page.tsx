@@ -24,7 +24,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -128,14 +128,24 @@ const PRIORITY_STYLES: Record<
 
 export default function WorkspaceOverviewPage() {
   const params = useParams<{ workspaceId: string }>();
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const workspaceId = params.workspaceId;
 
   const [createOpen, setCreateOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<"boards" | "my-tasks" | "activity">(
-    "boards"
-  );
+  const tabParam = searchParams.get("tab");
+  const activeTab: "boards" | "my-tasks" | "activity" =
+    tabParam === "my-tasks" || tabParam === "activity" ? tabParam : "boards";
+
+  function setActiveTab(nextTab: "boards" | "my-tasks" | "activity") {
+    const nextUrl =
+      nextTab === "boards"
+        ? `/workspaces/${workspaceId}`
+        : `/workspaces/${workspaceId}?tab=${nextTab}`;
+    router.replace(nextUrl, { scroll: false });
+  }
   const [boardSearch, setBoardSearch] = useState("");
   const [boardSort, setBoardSort] = useState<BoardSortOption>("updated");
 
